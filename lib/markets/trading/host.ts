@@ -90,3 +90,48 @@ export function indexPath(periods: MarketPeriodResultRow[], startingCash: number
   }
   return out;
 }
+
+/** One student's line on the class chart: the starting cash, then the value after each revealed round. */
+export interface ClassLine {
+  id: string;
+  name: string;
+  values: number[];
+}
+
+/**
+ * Everyone's account value after each revealed round. A round a student has no
+ * row for (they joined later) keeps their last value, so a late joiner runs
+ * flat at the starting cash until they play. Empty before the first reveal.
+ */
+export function classLines(
+  players: readonly { id: string; display_name: string }[],
+  rounds: RoundRow[],
+  allocations: AllocationRow[],
+  startingCash: number,
+): ClassLine[] {
+  const last = latestRevealed(rounds);
+  if (!last) return [];
+  const roundOf = new Map(rounds.map((r) => [r.id, r.round_number]));
+  const value = new Map<string, number>();
+  for (const a of allocations) {
+    const n = roundOf.get(a.round_id);
+    if (n != null && a.resulting_wealth != null) value.set(`${n}:${a.player_id}`, Number(a.resulting_wealth));
+  }
+  return players.map((p) => {
+    const values = [startingCash];
+    for (let n = 1; n <= last.round_number; n++) {
+      values.push(value.get(`${n}:${p.id}`) ?? values[n - 1]);
+    }
+    return { id: p.id, name: p.display_name, values };
+  });
+}
+
+/** The class median after each round, on the same steps as the lines. */
+export function medianLine(lines: readonly ClassLine[]): number[] {
+  if (lines.length === 0) return [];
+  return lines[0].values.map((_, k) => {
+    const at = lines.map((l) => l.values[k]).sort((a, b) => a - b);
+    const mid = at.length >> 1;
+    return at.length % 2 ? at[mid] : (at[mid - 1] + at[mid]) / 2;
+  });
+}

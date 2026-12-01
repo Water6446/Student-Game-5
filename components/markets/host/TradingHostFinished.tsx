@@ -1,165 +1,145 @@
 "use client";
 
-import { useMemo } from "react";
-import Link from "next/link";
+import { useMemo, useState } from "react";
 import { periodNoun } from "@/lib/markets/clock";
-import { tradePresentPath } from "@/lib/markets/routes";
-import { indexPath, periodChanges } from "@/lib/markets/trading/host";
-import { revealCsv, revealFileName } from "@/lib/markets/trading/reveal";
 import { returnText } from "@/lib/markets/format";
-import { Button, Card, SectionTitle, buttonClasses } from "@/components/ui";
-import { ArrowLeft, Download, Monitor } from "@/components/icons";
-import { downloadFile } from "@/components/download-file";
-import {
-  ClassTurnover,
-  RevealError,
-  RevealSkeleton,
-  useReveal,
-} from "@/components/markets/RevealParts";
-import { WealthChart } from "@/components/host/WealthChart";
-import type { HostActions, HostModel } from "./model";
-import { DevDataBanner, HostStandings, RealDates } from "./parts";
 import { isSimulatedMarket } from "@/lib/markets/trading/config";
+import { classLines, indexPath, periodChanges } from "@/lib/markets/trading/host";
+import { revealCsv, revealFileName } from "@/lib/markets/trading/reveal";
+import { Download } from "@/components/icons";
+import { downloadFile } from "@/components/download-file";
+import { RoundMeter } from "@/components/markets/RoundMeter";
+import { ClassTurnover, RevealError, RevealSkeleton, useReveal } from "@/components/markets/RevealParts";
+import { Btn, MarketStatus, Pane, PaneHead } from "@/components/markets/ui";
 import { ResearchExport } from "@/components/research/ResearchExport";
+import { ClassChart } from "./ClassChart";
+import type { HostActions, HostModel } from "./model";
+import { DevDataBanner, HostBar, HostStandings, RealDates } from "./parts";
+
+const NO_MOVES = new Map<string, number>();
 
 /**
- * The host's screen once the game is over: final standings, the class's
- * turnover against return with the Barber & Odean takeaway (names on hover),
- * the results CSV, the real market (no longer a secret), the account values
- * against the index fund, and the research download.
+ * The host's screen once the game is over: the class's turnover against return
+ * with the Barber & Odean takeaway (names on hover), the account values
+ * against the index fund, the final standings with the results CSV, the real
+ * market (no longer a secret), and the research download.
  */
-export function TradingHostFinished({
-  model,
-  actions,
-}: {
-  model: HostModel;
-  actions: HostActions;
-}) {
+export function TradingHostFinished({ model, actions }: { model: HostModel; actions: HostActions }) {
   const { cfg } = model;
   const noun = periodNoun(cfg.period);
+  const [active, setActive] = useState<string | null>(null);
   const changes = useMemo(
     () => periodChanges(model.rounds, model.allocations),
     [model.rounds, model.allocations],
   );
-  const benchmark = useMemo(() => {
-    const series = indexPath(model.periods, cfg.starting_wealth);
-    return series.length > 0 ? { label: "The index fund", series } : null;
-  }, [model.periods, cfg.starting_wealth]);
+  const lines = useMemo(
+    () => classLines(model.players, model.rounds, model.allocations, cfg.starting_wealth),
+    [model.players, model.rounds, model.allocations, cfg.starting_wealth],
+  );
+  const index = useMemo(
+    () => indexPath(model.periods, cfg.starting_wealth),
+    [model.periods, cfg.starting_wealth],
+  );
   const { reveal, retry } = useReveal(actions.loadReveal);
+  const played = model.periods.length;
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-      {model.devData ? (
-        <div className="mb-4">
-          <DevDataBanner />
+    <div className="flex min-h-dvh flex-col">
+      <HostBar sessionId={model.sessionId} joinCode={model.joinCode} title={model.title}>
+        <RoundMeter cfg={cfg} round={model.round} phase="finished" className="shrink-0" />
+        <MarketStatus phase="finished" secs={null} className="ml-2 hidden sm:inline-flex" />
+      </HostBar>
+      {model.devData ? <DevDataBanner /> : null}
+
+      <main className="grid flex-1 content-start items-start gap-4 p-3 sm:p-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-5 lg:p-5">
+        <h1 className="sr-only">
+          Game over: {played} {noun.toLowerCase()}
+          {played === 1 ? "" : "s"} played
+        </h1>
+
+        <div className="grid min-w-0 gap-4 lg:gap-5">
+          <Pane className="pb-5">
+            <PaneHead title="Did trading more pay?" className="sm:px-5" />
+            <div className="px-4 sm:px-5">
+              {reveal === undefined ? (
+                <RevealSkeleton rows={5} />
+              ) : reveal === null ? (
+                <RevealError onRetry={retry} what="The class summary" />
+              ) : (
+                <>
+                  <p className="mb-3 text-[13px] text-ink-muted">
+                    Each dot is a student; point at one for the name. Buying and holding the index fund returned{" "}
+                    {returnText(reveal.index_return, 1)}.
+                  </p>
+                  <ClassTurnover reveal={reveal} showNames height={340} />
+                </>
+              )}
+            </div>
+          </Pane>
+
+          <Pane className="h-[22rem]">
+            <ClassChart
+              lines={lines}
+              index={index}
+              period={cfg.period}
+              startingCash={cfg.starting_wealth}
+              active={active}
+              onActive={setActive}
+            />
+          </Pane>
         </div>
-      ) : null}
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <Link
-            href="/host"
-            className="inline-flex min-h-[32px] items-center gap-1 text-sm font-semibold text-ink-muted transition hover:text-ink"
-          >
-            <ArrowLeft /> Dashboard
-          </Link>
-          <h1 className="font-display text-3xl font-black uppercase tracking-tight text-ink sm:text-4xl">
-            Game over
-          </h1>
-          <p className="mt-0.5 truncate text-sm text-ink-muted">
-            {model.title} · {model.periods.length} {noun.toLowerCase()}
-            {model.periods.length === 1 ? "" : "s"} played
-          </p>
+
+        <div className="grid min-w-0 gap-4 lg:gap-5">
+          <Pane className="overflow-hidden">
+            <PaneHead
+              title="Final standings"
+              count={model.players.length || null}
+              className="max-lg:py-2"
+              action={
+                reveal ? (
+                  <Btn
+                    variant="outline"
+                    size="sm"
+                    onClick={() => downloadFile(revealFileName(model.joinCode), revealCsv(reveal))}
+                  >
+                    <Download /> Results CSV
+                  </Btn>
+                ) : null
+              }
+            />
+            <HostStandings
+              compact
+              standings={model.standings}
+              players={model.players}
+              moves={NO_MOVES}
+              changes={changes}
+              startingCash={cfg.starting_wealth}
+              noun={noun}
+              manage={actions.manage}
+              active={active}
+              onActive={setActive}
+            />
+          </Pane>
+
+          {isSimulatedMarket(cfg) ? null : (
+            <Pane className="overflow-hidden">
+              <RealDates loadTruth={actions.loadTruth} instruments={model.instruments} finished />
+            </Pane>
+          )}
+
+          <Pane className="pb-4">
+            <PaneHead title="Research data" />
+            <div className="px-4">
+              <ResearchExport
+                joinCode={model.joinCode}
+                researchMode={cfg.research_mode}
+                loadTables={actions.loadResearch}
+                loadEvents={actions.loadResearchEvents}
+              />
+            </div>
+          </Pane>
         </div>
-        <Link
-          href={tradePresentPath(model.sessionId)}
-          target="_blank"
-          className={buttonClasses("secondary", "sm", "min-w-[44px]")}
-          title="Open the projector view in a new tab"
-        >
-          <Monitor /> Present
-        </Link>
-      </header>
-
-      <Card className="mb-6">
-        <SectionTitle
-          className="mb-1"
-          action={
-            reveal ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  downloadFile(
-                    revealFileName(model.joinCode),
-                    revealCsv(reveal),
-                  )
-                }
-              >
-                <Download /> Results CSV
-              </Button>
-            ) : null
-          }
-        >
-          Did trading more pay?
-        </SectionTitle>
-        {reveal === undefined ? (
-          <RevealSkeleton rows={4} />
-        ) : reveal === null ? (
-          <RevealError onRetry={retry} what="The class summary" />
-        ) : (
-          <>
-            <p className="mb-3 text-sm text-ink-muted">
-              Each dot is a student; hover for the name. Buying and holding the
-              index fund returned {returnText(reveal.index_return, 1)}.
-            </p>
-            <ClassTurnover reveal={reveal} showNames height={320} />
-          </>
-        )}
-      </Card>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card>
-          <SectionTitle className="mb-3">Final standings</SectionTitle>
-          <HostStandings
-            standings={model.standings}
-            players={model.players}
-            moves={new Map()}
-            changes={changes}
-            manage={actions.manage}
-          />
-        </Card>
-        {isSimulatedMarket(model.cfg) ? null : (
-          <RealDates
-            loadTruth={actions.loadTruth}
-            instruments={model.instruments}
-            finished
-          />
-        )}
-      </div>
-
-      <Card className="mt-6">
-        <SectionTitle className="mb-3">
-          Account values by {noun.toLowerCase()}
-        </SectionTitle>
-        <WealthChart
-          players={model.players}
-          rounds={model.rounds}
-          allocations={model.allocations}
-          startingWealth={cfg.starting_wealth}
-          benchmark={benchmark}
-          unitLabel={noun}
-        />
-      </Card>
-
-      <Card className="mt-6">
-        <SectionTitle className="mb-3">Research data</SectionTitle>
-        <ResearchExport
-          joinCode={model.joinCode}
-          researchMode={cfg.research_mode}
-          loadTables={actions.loadResearch}
-          loadEvents={actions.loadResearchEvents}
-        />
-      </Card>
-    </main>
+      </main>
+    </div>
   );
 }

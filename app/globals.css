@@ -31,6 +31,8 @@
 
   --play: 37 87 232; /* #2557E8 electric blue — "you" / primary accent */
   --play-soft: 228 236 255; /* #E4ECFF blue tint */
+
+  --on-fill: 255 255 255; /* text on a solid gain/loss/play fill */
 }
 
 html,

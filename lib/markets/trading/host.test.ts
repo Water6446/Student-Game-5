@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AllocationRow, RoundRow } from "../../game/db";
 import type { MarketPeriodResultRow } from "../db";
-import { competitionRanks, indexPath, periodChanges, rankMoves } from "./host";
+import { classLines, competitionRanks, indexPath, medianLine, periodChanges, rankMoves } from "./host";
 
 const round = (n: number, status: RoundRow["status"] = "revealed"): RoundRow => ({
   id: `r${n}`,
@@ -78,5 +78,45 @@ describe("indexPath", () => {
 
   it("stops at the first period without a return", () => {
     expect(indexPath([period(1, 0.1), period(3, 0.1)], 100)).toHaveLength(1);
+  });
+});
+
+describe("the class chart's lines", () => {
+  const players = [
+    { id: "a", display_name: "Ana" },
+    { id: "b", display_name: "Ben" },
+    { id: "late", display_name: "Lee" },
+  ];
+  const rounds = [round(1), round(2), round(3, "open")];
+  const allocs = [
+    row(1, "a", 100, 110),
+    row(1, "b", 100, 90),
+    row(2, "a", 110, 120),
+    row(2, "b", 90, 80),
+    row(2, "late", 100, 104),
+  ];
+
+  it("starts at the starting cash and stops at the last revealed round", () => {
+    const [a, b] = classLines(players, rounds, allocs, 100);
+    expect(a).toEqual({ id: "a", name: "Ana", values: [100, 110, 120] });
+    expect(b.values).toEqual([100, 90, 80]);
+  });
+
+  it("holds the last value where a student has no row", () => {
+    const lines = classLines(players, rounds, allocs, 100);
+    expect(lines[2].values).toEqual([100, 100, 104]);
+    const gap = classLines([players[0]], [round(1), round(2)], [row(1, "a", 100, 110)], 100);
+    expect(gap[0].values).toEqual([100, 110, 110]);
+  });
+
+  it("is empty before the first reveal", () => {
+    expect(classLines(players, [round(1, "open")], [], 100)).toEqual([]);
+    expect(medianLine([])).toEqual([]);
+  });
+
+  it("takes the median at each step, for odd and even classes", () => {
+    const lines = classLines(players, rounds, allocs, 100);
+    expect(medianLine(lines)).toEqual([100, 100, 104]);
+    expect(medianLine(lines.slice(0, 2))).toEqual([100, 100, 100]);
   });
 });

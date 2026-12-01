@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { clsx } from "@/components/clsx";
 import { niceTicks } from "@/components/markets/PriceChart";
 import { returnText } from "@/lib/markets/format";
@@ -10,18 +10,22 @@ const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : use
 
 const turnoverTick = (t: number) => `${Number(t.toFixed(2))}×`;
 
+/** How close the pointer has to be to a dot to name it, in pixels. */
+const REACH = 24;
+
 /**
  * The class on one chart: annual turnover across, total return up, one dot
- * per student (the viewer's own in amber, labelled "You"), and a dashed line
- * at the return of buying and holding the index fund. Inline SVG like
- * PriceChart. Names appear only as hover titles, and only when `showNames`
- * (the host's control screen); students and the projector see dots.
+ * per student, and a dashed line at the return of buying and holding the index
+ * fund. On a student's own screen their dot is the blue one, labelled "You",
+ * and everyone else is grey. Inline SVG like PriceChart. Pointing at a dot
+ * names it only when `showNames` (the host's screen); students and the
+ * projector never see who is who. With no `height` it fills its container.
  */
 export function TurnoverScatter({
   points,
   indexReturn,
   ariaLabel,
-  height = 260,
+  height,
   size = "md",
   showNames = false,
   className,
@@ -30,17 +34,19 @@ export function TurnoverScatter({
   indexReturn: number | null;
   ariaLabel: string;
   height?: number;
-  /** "lg": projector type (DESIGN.md §9) */
+  /** "lg": projector type */
   size?: "md" | "lg";
   showNames?: boolean;
   className?: string;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [over, setOver] = useState<number | null>(null);
   useIsoLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const measure = () => setWidth(el.clientWidth);
+    const measure = () =>
+      setBox((b) => (b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -48,18 +54,20 @@ export function TurnoverScatter({
   }, []);
 
   const big = size === "lg";
-  const AXIS = big ? 116 : 58;
-  const TOP = big ? 40 : 22;
-  const BOTTOM = big ? 48 : 26;
+  const width = box.w;
+  const full = height ?? box.h;
+  const AXIS = big ? 104 : 54;
+  const TOP = big ? 24 : 12;
+  const BOTTOM = big ? 44 : 26;
   const LEFT = big ? 18 : 10;
-  const tickText = big ? "text-[22px]" : "text-[11px]";
-  const r = big ? 13 : 6;
-  const rMe = big ? 18 : 9;
+  const tickText = clsx("num fill-ink-subtle", big ? "text-[22px]" : "text-[11px]");
+  const r = big ? 12 : 5.5;
+  const rMe = big ? 16 : 8;
   const plotW = Math.max(0, width - AXIS - LEFT);
-  const plotH = Math.max(0, height - TOP - BOTTOM);
+  const plotH = Math.max(0, full - TOP - BOTTOM);
 
   const geo = useMemo(() => {
-    if (plotW <= 0 || points.length === 0) return null;
+    if (plotW <= 0 || plotH <= 0 || points.length === 0) return null;
     const xMax = Math.max(...points.map((p) => p.turnover), 0) || 1;
     const ys = points.map((p) => p.ret);
     if (indexReturn != null) ys.push(indexReturn);
@@ -81,87 +89,157 @@ export function TurnoverScatter({
 
   // the viewer's dot last, so it sits on top
   const ordered = useMemo(() => [...points].sort((a, b) => Number(a.me) - Number(b.me)), [points]);
+  const hasMe = points.some((p) => p.me);
+
+  function onMove(e: PointerEvent<HTMLDivElement>) {
+    if (!geo || !wrap.current) return;
+    const box = wrap.current.getBoundingClientRect();
+    const px = e.clientX - box.left;
+    const py = e.clientY - box.top;
+    let best: number | null = null;
+    let dist = REACH;
+    ordered.forEach((p, i) => {
+      const d = Math.hypot(geo.x(p.turnover) - px, geo.y(p.ret) - py);
+      if (d < dist) {
+        dist = d;
+        best = i;
+      }
+    });
+    setOver(best);
+  }
+
+  const named = showNames && over != null ? ordered[over] : null;
+  // the line's label goes to whichever side of it has room
+  const indexY = geo && indexReturn != null ? geo.y(indexReturn) : 0;
+  const labelBelow = indexY < TOP + (big ? 34 : 18);
 
   return (
-    <div className={className}>
-      <div ref={wrap} role="img" aria-label={ariaLabel} className="relative w-full" style={{ height }}>
+    <div className={clsx(height == null && "flex h-full min-h-0 flex-col", className)}>
+      <div
+        ref={wrap}
+        role="img"
+        aria-label={ariaLabel}
+        onPointerMove={showNames ? onMove : undefined}
+        onPointerDown={showNames ? onMove : undefined}
+        onPointerLeave={showNames ? () => setOver(null) : undefined}
+        className={clsx("relative w-full", height == null && "min-h-0 flex-1 overflow-hidden")}
+        style={height == null ? undefined : { height }}
+      >
         {geo ? (
-          <svg width={width} height={height} className="block overflow-visible" aria-hidden="true">
-            <text x={LEFT + plotW + 6} y={big ? 16 : 9} className={clsx("fill-ink-muted font-display font-extrabold uppercase", big ? "text-[20px]" : "text-[10px]")}>
-              Return
-            </text>
-            {geo.yTicks.map((t) => (
-              <g key={`y${t}`}>
-                <line x1={LEFT} x2={LEFT + plotW} y1={geo.y(t)} y2={geo.y(t)} className="stroke-ink" strokeOpacity={Math.abs(t) < 1e-9 ? 0.3 : 0.1} strokeWidth={1} />
-                <text x={LEFT + plotW + 6} y={geo.y(t)} dominantBaseline="middle" className={clsx("fill-ink-muted font-mono", tickText)}>
-                  {returnText(t, 0)}
-                </text>
-              </g>
-            ))}
+          <svg
+            width={width}
+            height={full}
+            aria-hidden="true"
+            className={clsx("block overflow-visible", height == null && "absolute inset-0")}
+          >
+            {geo.yTicks.map((t) => {
+              const zero = Math.abs(t) < 1e-9;
+              return (
+                <g key={`y${t}`}>
+                  <line
+                    x1={LEFT}
+                    x2={LEFT + plotW}
+                    y1={geo.y(t)}
+                    y2={geo.y(t)}
+                    className={zero ? "stroke-line-strong" : "stroke-line"}
+                    strokeWidth={1}
+                  />
+                  <text x={width - 2} y={geo.y(t)} textAnchor="end" dominantBaseline="central" className={tickText}>
+                    {returnText(t, 0)}
+                  </text>
+                </g>
+              );
+            })}
             {geo.xTicks.map((t) => (
               <text
                 key={`x${t}`}
                 x={geo.x(t)}
-                y={height - (big ? 8 : 4)}
+                y={full - (big ? 10 : 7)}
                 textAnchor={t === 0 ? "start" : "middle"}
-                className={clsx("fill-ink-muted font-mono", tickText)}
+                className={tickText}
               >
                 {turnoverTick(t)}
               </text>
             ))}
             {indexReturn != null ? (
-              <g>
-                <line
-                  x1={LEFT}
-                  x2={LEFT + plotW}
-                  y1={geo.y(indexReturn)}
-                  y2={geo.y(indexReturn)}
-                  className="stroke-ink"
-                  strokeOpacity={0.6}
-                  strokeDasharray={big ? "10 8" : "5 4"}
-                  strokeWidth={big ? 2.5 : 1.5}
-                />
-                <text
-                  x={LEFT + 4}
-                  y={geo.y(indexReturn) - (big ? 10 : 5)}
-                  className={clsx("fill-ink font-display font-extrabold uppercase", big ? "text-[18px]" : "text-[10px]")}
-                >
-                  Index fund
-                </text>
-              </g>
+              <line
+                x1={LEFT}
+                x2={LEFT + plotW}
+                y1={indexY}
+                y2={indexY}
+                className="stroke-ink"
+                strokeDasharray={big ? "10 7" : "6 4"}
+                strokeWidth={big ? 3 : 2}
+              />
             ) : null}
             {ordered.map((p, i) => (
-              <g key={p.id ?? `p${i}`}>
-                <circle
-                  cx={geo.x(p.turnover)}
-                  cy={geo.y(p.ret)}
-                  r={p.me ? rMe : r}
-                  className={clsx("stroke-ink", p.me ? "fill-brand" : "fill-play")}
-                  fillOpacity={p.me ? 1 : 0.7}
-                  strokeWidth={p.me ? (big ? 3.5 : 2.5) : big ? 2 : 1.25}
-                >
-                  {showNames && p.name ? (
-                    <title>{`${p.name}: ${returnText(p.ret, 1)}, ${turnoverTick(p.turnover)} a year`}</title>
-                  ) : null}
-                </circle>
-                {p.me ? (
-                  <text
-                    x={geo.x(p.turnover) + rMe + 4}
-                    y={geo.y(p.ret)}
-                    dominantBaseline="middle"
-                    className={clsx("fill-ink font-display font-extrabold uppercase", big ? "text-[22px]" : "text-[11px]")}
-                  >
-                    You
-                  </text>
-                ) : null}
-              </g>
+              <circle
+                key={p.id ?? `p${i}`}
+                cx={geo.x(p.turnover)}
+                cy={geo.y(p.ret)}
+                r={p.me ? rMe : i === over ? r + 2 : r}
+                className={clsx("stroke-surface", hasMe && !p.me ? "fill-ink-subtle" : "fill-play")}
+                fillOpacity={p.me || i === over ? 1 : 0.7}
+                strokeWidth={2}
+              />
             ))}
+            {/* Labels last, outlined in the surface so a dot behind one cannot hide it. */}
+            <g
+              className={clsx("fill-ink stroke-surface font-semibold", big ? "text-[22px]" : "text-[12px]")}
+              strokeWidth={big ? 6 : 4}
+              strokeLinejoin="round"
+              paintOrder="stroke"
+            >
+              {indexReturn != null ? (
+                <text x={LEFT + 2} y={labelBelow ? indexY + (big ? 28 : 16) : indexY - (big ? 12 : 7)}>
+                  Index fund
+                </text>
+              ) : null}
+              {ordered
+                .filter((p) => p.me)
+                .map((p) => {
+                  const at = geo.x(p.turnover);
+                  const left = at > LEFT + plotW * 0.85;
+                  return (
+                    <text
+                      key="you"
+                      x={left ? at - rMe - 5 : at + rMe + 5}
+                      y={geo.y(p.ret)}
+                      textAnchor={left ? "end" : "start"}
+                      dominantBaseline="central"
+                    >
+                      You
+                    </text>
+                  );
+                })}
+            </g>
           </svg>
         ) : null}
+        {geo && named?.name ? (
+          <div
+            className="pointer-events-none absolute z-10 whitespace-nowrap rounded-lg border-hair border-line bg-surface px-2.5 py-1.5 text-xs text-ink-muted shadow-[var(--desk-float)]"
+            style={{
+              left: Math.min(Math.max(geo.x(named.turnover), 80), Math.max(80, width - 80)),
+              top: geo.y(named.ret),
+              transform: `translate(-50%, ${geo.y(named.ret) < 70 ? "16px" : "calc(-100% - 12px)"})`,
+            }}
+          >
+            <span className="block text-[13px] font-semibold text-ink">{named.name}</span>
+            <span className="num">
+              {returnText(named.ret, 1)} · traded over {turnoverTick(named.turnover)} a year
+            </span>
+          </div>
+        ) : null}
       </div>
-      <p className={clsx("mt-1 text-right font-mono text-ink-subtle", big ? "text-[20px]" : "text-[11px]")}>
-        Times traded over, per year →
-      </p>
+      <div
+        className={clsx(
+          "flex items-baseline justify-between gap-4 text-ink-muted",
+          big ? "mt-1 text-[22px]" : "mt-1 text-xs",
+        )}
+      >
+        <span>Across: times traded over, per year</span>
+        <span>Up: total return</span>
+      </div>
     </div>
   );
 }

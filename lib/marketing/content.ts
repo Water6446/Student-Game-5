@@ -294,46 +294,39 @@ export const MARKETS_PAGE = {
   joinPrompt: "Here to play rather than host?",
   joinCta: { label: "Join with a code", href: "/join" },
   /**
-   * The illustration beside the game: a static replica of the student's market
-   * list (components/markets/student/MarketList.tsx). Invented companies from
-   * data/names/name_pool.json, as the game itself shows them; each row's
-   * direction matches its change.
+   * The illustration beside the game: a static replica of the student's trading
+   * desk (components/markets/student/Workspace.tsx). Invented companies from
+   * data/names/name_pool.json, as the game itself shows them; the open stock's
+   * line starts and ends where its price and change say.
    */
   preview: {
-    clock: "Year 3 · Mar 14",
-    title: "Market",
-    index: {
+    title: "Paper Trading",
+    rows: [
+      { ticker: "TMIX", price: "$84.12", change: 0.0213 },
+      { ticker: "CRVN", price: "$142.50", change: 0.0587 },
+      { ticker: "RDGM", price: "$37.08", change: -0.0342 },
+      { ticker: "GLFD", price: "$61.94", change: 0.0041 },
+      { ticker: "BLPH", price: "$18.66", change: -0.0118 },
+    ],
+    // the stock open on the right, one of the rows
+    open: {
       ticker: "TMIX",
       name: "Total Market Index Fund",
-      about: "The whole market in one fund",
       price: "$84.12",
-      change: 0.0213,
-      spark: [71, 73, 72, 75, 74, 77, 79, 78, 81, 80, 82, 84],
+      change: 0.1523,
+      span: "past year",
+      from: "Year 2",
+      to: "Mar 29",
+      // the period still to be played
+      ahead: "Q10",
+      chart: [
+        73, 72.3, 72, 70.7, 72.3, 73.1, 72.7, 72.4, 74.4, 74.8, 76.9, 78.9, 79.8, 78.8, 80.2, 81.1, 81.8, 82.2, 81.4,
+        80.6, 82.2, 82.1, 82.9, 82.1, 82.7, 81.6, 81.5, 80.3, 82.3, 81.3, 82.3, 81.6, 82.5, 83.5, 83.1, 84.2, 83.7,
+        83.4, 82.5, 81.2, 82.1, 82.9, 81.6, 80.9, 81.5, 82.4, 81.6, 83.2, 83.7, 82.6, 83.6, 83.4, 82.7, 83.4, 84.5,
+        84.6, 83.9, 82.8, 83.5, 84.1,
+      ],
     },
-    rows: [
-      {
-        ticker: "CRVN",
-        name: "Corvane Systems",
-        price: "$142.50",
-        change: 0.0587,
-        spark: [98, 104, 101, 110, 116, 112, 121, 127, 124, 133, 135, 142],
-      },
-      {
-        ticker: "RDGM",
-        name: "Ridgeline Motors",
-        price: "$37.08",
-        change: -0.0342,
-        spark: [52, 50, 51, 47, 48, 44, 45, 41, 42, 39, 38, 37],
-      },
-      {
-        ticker: "GLFD",
-        name: "Goldleaf Foods",
-        price: "$61.94",
-        change: 0.0041,
-        spark: [58, 59, 58, 60, 59, 60, 61, 60, 61, 61, 62, 62],
-      },
-    ],
-    caption: "The student's market list: invented company names, in game time.",
+    caption: "The student's trading desk: invented company names, in game time.",
   },
 } as const;
 

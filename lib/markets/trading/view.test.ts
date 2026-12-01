@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   DailyBar,
   MarketAccountRoundRow,
+  MarketFillRow,
   MarketLedgerRow,
   MarketOrderRow,
   MarketPositionRow,
@@ -13,20 +14,29 @@ import { buyingPower, marginParams } from "./orders";
 import {
   accountRanges,
   accountSeries,
+  accountShare,
   accountView,
+  candleBars,
   downsample,
+  hasCandles,
+  lastRoundChange,
   listingsOf,
   moversOf,
+  orderEntries,
   pendingClose,
   periodCashflows,
   periodSlice,
   positionViews,
+  priceLevels,
   priceRanges,
   rangePosition,
+  roundTicks,
+  searchListings,
   sliceAccountSeries,
   slicePriceRange,
   sortListings,
   ticketSides,
+  trendOf,
 } from "./view";
 
 const inst = (slot: number, name: string, kind: "equity" | "index_fund" = "equity"): SessionInstrumentRow => ({
@@ -144,6 +154,54 @@ describe("accountView", () => {
   });
 });
 
+describe("orderEntries", () => {
+  const fill = (over: Partial<MarketFillRow>): MarketFillRow => ({
+    id: "f",
+    order_id: null,
+    session_id: "s",
+    player_id: "p",
+    round_number: 1,
+    game_day: 10,
+    slot: 1,
+    side: "buy",
+    quantity: 10,
+    price: 40,
+    notional: 400,
+    commission: 0,
+    reason: "order",
+    created_at: "",
+    ...over,
+  });
+
+  it("lists open orders oldest first and finished ones newest round first, with their fills", () => {
+    const { open, done } = orderEntries(
+      [
+        order({ id: "late", placed_at: "2026-01-01T00:00:09Z", placed_round: 3 }),
+        order({ id: "early", placed_at: "2026-01-01T00:00:01Z", placed_round: 2 }),
+        order({ id: "a", status: "filled", placed_at: "2026-01-01T00:00:01Z", placed_round: 1 }),
+        order({ id: "b", status: "expired", placed_at: "2026-01-01T00:00:02Z", placed_round: 1 }),
+        order({ id: "c", status: "canceled", placed_at: "2026-01-01T00:00:03Z", placed_round: 2 }),
+      ],
+      [fill({ id: "fa", order_id: "a" })],
+    );
+    expect(open.map((o) => o.id)).toEqual(["early", "late"]);
+    expect(done.map((e) => (e.kind === "order" ? e.order.id : e.fill.id))).toEqual(["c", "b", "a"]);
+    const a = done[2];
+    expect(a.kind === "order" && a.fills.map((f) => f.id)).toEqual(["fa"]);
+  });
+
+  it("puts a round's forced fills after its orders", () => {
+    const { done } = orderEntries(
+      [order({ id: "a", status: "filled", placed_round: 2 })],
+      [
+        fill({ id: "call", reason: "margin_call", round_number: 2 }),
+        fill({ id: "gone", reason: "delisting", round_number: 3 }),
+      ],
+    );
+    expect(done.map((e) => (e.kind === "order" ? e.order.id : e.fill.id))).toEqual(["gone", "a", "call"]);
+  });
+});
+
 describe("order helpers", () => {
   it("counts shares already promised to open closing orders", () => {
     const orders = [
@@ -153,6 +211,27 @@ describe("order helpers", () => {
       order({ id: "d", side: "buy", quantity: 3 }),
     ];
     expect(pendingClose(orders, 1, "sell", 50)).toBeCloseTo(7, 9);
+  });
+
+  it("lists the prices that matter on a chart: cost, then open orders", () => {
+    const orders = [
+      order({ id: "a", limit_price: 40 }),
+      order({ id: "b", side: "sell", order_type: "stop", limit_price: null, stop_price: 35 }),
+      order({ id: "c", order_type: "stop_limit", stop_price: 52, limit_price: 53 }),
+      order({ id: "d", order_type: "stop_limit", stop_price: 54, limit_price: 55, triggered: true }),
+      order({ id: "e", status: "filled", limit_price: 1 }),
+      order({ id: "f", slot: 2, limit_price: 2 }),
+      order({ id: "g", order_type: "market", limit_price: null }),
+    ];
+    expect(priceLevels({ averageCost: 50.2 }, orders, 1).map((l) => [l.text, l.price])).toEqual([
+      ["Avg cost", 50.2],
+      ["Buy limit", 40],
+      ["Sell stop", 35],
+      ["Buy stop", 52],
+      ["Buy limit", 53],
+      ["Buy limit", 55],
+    ]);
+    expect(priceLevels(null, [], 1)).toEqual([]);
   });
 
   it("offers the sides a position allows", () => {
@@ -185,6 +264,50 @@ describe("account series", () => {
     const s = accountSeries(rounds, 100);
     expect(sliceAccountSeries(s, "period", "quarter", 2).map((p) => p.value)).toEqual([105, 104, 110]);
     expect(sliceAccountSeries(s, "all", "quarter", 2)).toHaveLength(6);
+  });
+
+  it("marks where each round begins, thinned to fit", () => {
+    const s = accountSeries(rounds, 100);
+    expect(roundTicks(s, 6, (r) => `Q${r}`)).toEqual([
+      { x: 1, text: "Q1" },
+      { x: 4, text: "Q2" },
+    ]);
+    expect(roundTicks(s, 1, (r) => `Q${r}`)).toEqual([{ x: 1, text: "Q1" }]);
+    expect(roundTicks([], 6, String)).toEqual([]);
+  });
+
+  it("reads the latest round's change whatever order the rows come in", () => {
+    const c = lastRoundChange(rounds);
+    expect(c?.change).toBe(5);
+    expect(c?.pct).toBeCloseTo(5 / 105, 9);
+    expect(lastRoundChange([])).toBeNull();
+    expect(lastRoundChange([round(1, 0, [10])])?.pct).toBeNull();
+  });
+
+  it("shares the account out, signed, and not at all when it is worth nothing", () => {
+    expect(accountShare(250, 1000)).toBe(0.25);
+    expect(accountShare(-100, 1000)).toBe(-0.1);
+    expect(accountShare(100, 0)).toBeNull();
+  });
+
+  it("draws a listing's line over the same window as its change", () => {
+    const year = Array.from({ length: 52 }, (_, i) => 100 + i);
+    const quarter = trendOf({ prev: 160, spark: year }, "period", "quarter");
+    // a year that rose, a quarter that fell: the line falls with its figure
+    expect(quarter.matches).toBe(true);
+    expect(quarter.values).toEqual([160, ...year.slice(-13)]);
+    expect(trendOf({ prev: 160, spark: year }, "period", "month").values).toEqual([160, 148, 149, 150, 151]);
+    expect(trendOf({ prev: 90, spark: year }, "period", "year").values).toEqual([90, ...year]);
+    // before round 1 the change covers the past year, whatever the period
+    expect(trendOf({ prev: 90, spark: year }, "year", "week").values).toEqual([90, ...year]);
+    // the line ends at the latest price, which is what the change ends on
+    expect(quarter.values[quarter.values.length - 1]).toBe(151);
+  });
+
+  it("falls back to the past year, and says so, where the change has no line", () => {
+    const spark = [100, 101, 102];
+    expect(trendOf({ prev: 101, spark }, "period", "week")).toEqual({ values: spark, matches: false });
+    expect(trendOf({ prev: null, spark }, "period", "quarter")).toEqual({ values: spark, matches: false });
   });
 
   it("offers only ranges that show something new", () => {
@@ -221,6 +344,25 @@ describe("price ranges", () => {
     expect(periodSlice(bars, 500, 600)).toEqual([]);
   });
 
+  it("merges days into candles without losing a price", () => {
+    const b: DailyBar[] = [
+      [1, 1, 1, 2, 10, 12, 9, 11],
+      [2, 1, 1, 3, 11, 13, 10, 12],
+      [3, 1, 1, 4, 12, 20, 11, 15],
+      [4, 1, 1, 5, 15, 16, 5, 6],
+      [5, 1, 1, 6, 6, 8, 6, 7],
+    ];
+    // five days into at most three: two whole pairs, and the oldest day alone
+    expect(candleBars(b, 3)).toEqual([
+      [1, 1, 1, 2, 10, 12, 9, 11],
+      [3, 1, 1, 4, 11, 20, 10, 15],
+      [5, 1, 1, 6, 15, 16, 5, 7],
+    ]);
+    expect(candleBars(b, 5)).toBe(b);
+    expect(hasCandles(b)).toBe(true);
+    expect(hasCandles([[1, 1, 1, 2, 10, 10, 10, 10]])).toBe(false);
+  });
+
   it("downsamples evenly and keeps both ends", () => {
     const pts = Array.from({ length: 1000 }, (_, i) => i);
     const d = downsample(pts, 100);
@@ -240,6 +382,15 @@ describe("the market list", () => {
     expect(sortListings(rows, "name").map((l) => l.name)).toEqual(["Alpha", "Bravo", "Charlie"]);
     expect(sortListings(rows, "gainers").map((l) => l.slot)).toEqual([1, 3, 2]);
     expect(sortListings(rows, "losers").map((l) => l.slot)).toEqual([3, 1, 2]);
+  });
+
+  it("searches by ticker first, then by name or sector", () => {
+    expect(searchListings(listings, "al").map((l) => l.slot)).toEqual([1]);
+    expect(searchListings(listings, " CHAR ").map((l) => l.slot)).toEqual([3]);
+    expect(searchListings(listings, "technology").map((l) => l.slot)).toEqual([1, 2, 3]);
+    expect(searchListings(listings, "r").map((l) => l.slot)).toEqual([2, 3]);
+    expect(searchListings(listings, "")).toBe(listings);
+    expect(searchListings(listings, "zzz")).toEqual([]);
   });
 
   it("finds movers among live companies only", () => {

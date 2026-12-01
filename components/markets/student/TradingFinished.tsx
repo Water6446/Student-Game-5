@@ -1,193 +1,190 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  Button,
-  buttonClasses,
-  Card,
-  CountUp,
-  SectionTitle,
-} from "@/components/ui";
-import { Flag, Newspaper } from "@/components/icons";
-import { ChangeChip, Stat, TickerBadge } from "@/components/markets/parts";
-import {
-  ClassTurnover,
-  RevealError,
-  RevealSkeleton,
-  useReveal,
-} from "@/components/markets/RevealParts";
-import { centsText, percentText, returnText } from "@/lib/markets/format";
-import { ordinal, sharpeText } from "@/lib/game/format";
-import type { TradingReveal } from "@/lib/markets/db";
-import {
-  eraText,
-  fillText,
-  revealCalendar,
-  revealTimeline,
-  vsIndexText,
-} from "@/lib/markets/trading/reveal";
-import { isSimulatedMarket } from "@/lib/markets/trading/config";
-import type { TradingPeriod } from "@/lib/game/types";
 import { clsx } from "@/components/clsx";
+import { CountUp } from "@/components/ui";
+import { Newspaper } from "@/components/icons";
+import { AppBar } from "@/components/markets/AppBar";
+import { PriceChart } from "@/components/markets/PriceChart";
+import { ClassTurnover, RevealError, RevealSkeleton, useReveal } from "@/components/markets/RevealParts";
+import { RoundMeter } from "@/components/markets/RoundMeter";
+import {
+  Btn,
+  Change,
+  deskButton,
+  Empty,
+  MarketStatus,
+  Pane,
+  PaneHead,
+  Row,
+  Skel,
+  TD,
+  TD_NUM,
+  TH,
+  TH_NUM,
+} from "@/components/markets/ui";
+import { ordinal, sharpeText } from "@/lib/game/format";
+import type { TradingPeriod } from "@/lib/game/types";
+import { periodCode, periodNoun } from "@/lib/markets/clock";
+import type { TradingReveal } from "@/lib/markets/db";
+import { axisMoney, centsText, percentText, returnText } from "@/lib/markets/format";
+import { isSimulatedMarket } from "@/lib/markets/trading/config";
+import { eraText, fillText, revealCalendar, revealTimeline, vsIndexText } from "@/lib/markets/trading/reveal";
+import { accountSeries, roundTicks } from "@/lib/markets/trading/view";
 import type { TradingActions, TradingModel } from "./model";
 
 /** periods shown before "Show all" */
 const FIRST_PERIODS = 6;
 
 /**
- * Game over: the final account value, the result against buying and holding
- * the index fund, rank, Sharpe, drawdown and turnover, then the reveal: which
- * era it was, which real companies the fake names stood for, the student's
- * own trades on the real calendar beside that period's headlines, and the
- * class's turnover against return (anonymous dots, theirs marked). A game on
- * the simulated market has no era or real companies: it shows how each
- * company did, and the trades in game time.
+ * Game over: the final account value and its chart beside the result against
+ * buying and holding the index fund, rank, Sharpe, drawdown and turnover. Then
+ * the reveal: which era it was and which real companies the fake names stood
+ * for, the student's own trades on the real calendar beside that period's
+ * headlines, and the class's turnover against return (anonymous dots, theirs
+ * marked). A game on the simulated market has no era or real companies: it
+ * shows how each company did, and the trades in game time. Two columns from
+ * 1024px up, one below.
  */
-export function TradingFinished({
-  model,
-  actions,
-}: {
-  model: TradingModel;
-  actions: TradingActions;
-}) {
-  const { account } = model;
+export function TradingFinished({ model, actions }: { model: TradingModel; actions: TradingActions }) {
+  const { account, cfg } = model;
   const me = model.standings?.find((r) => r.is_me) ?? null;
   const { reveal, retry } = useReveal(actions.loadReveal);
   const mine = reveal?.class.find((c) => c.is_me) ?? null;
   const myReturn = mine ? Number(mine.return) : account.changePct;
-  const tone =
-    account.change > 0.005 ? "gain" : account.change < -0.005 ? "loss" : "flat";
-  const simulated = isSimulatedMarket(model.cfg);
+  const simulated = isSimulatedMarket(cfg);
+  const waiting = reveal === undefined;
 
   return (
-    <main className="mx-auto min-h-dvh max-w-md space-y-5 px-4 py-8">
-      <div className="text-center">
-        <span className="inline-flex animate-stamp items-center gap-2 rounded-xl border-[3px] border-ink bg-brand px-5 py-2 font-display text-2xl font-black uppercase tracking-tight text-ink shadow-card">
-          <Flag /> Game over
-        </span>
-      </div>
-
-      <section
-        className={clsx(
-          "rounded-2xl border-[2.5px] border-ink p-5 text-white shadow-lift",
-          tone === "gain" ? "bg-gain" : tone === "loss" ? "bg-loss" : "bg-ink",
-        )}
+    <div className="flex min-h-dvh flex-col">
+      <AppBar
+        end={
+          <Link href="/" className={deskButton("outline", "sm")}>
+            Home
+          </Link>
+        }
       >
-        <div className="font-display text-xs font-extrabold uppercase tracking-wide text-white/85">
-          Final account value
-        </div>
-        <CountUp
-          value={account.nlv}
-          from={account.startingCash}
-          duration={1600}
-          format={centsText}
-          className="mt-1 block font-mono text-4xl font-bold tracking-tight"
-        />
-        <div className="mt-2 font-mono text-sm font-bold text-white/90">
-          {returnText(account.changePct)} on {centsText(account.startingCash)}
-        </div>
-      </section>
+        <RoundMeter cfg={cfg} round={model.round} phase="finished" className="shrink-0" />
+        <MarketStatus phase="finished" secs={null} className="ml-2 hidden sm:inline-flex" />
+      </AppBar>
 
-      {reveal === null ? <RevealError onRetry={retry} /> : null}
-
-      <Card className="p-5">
-        <SectionTitle>You vs the index fund</SectionTitle>
-        {reveal === undefined ? (
-          <div className="mt-3">
-            <RevealSkeleton rows={1} />
-          </div>
-        ) : (
-          <>
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <Versus label="You" value={myReturn} me />
-              <Versus
-                label="Buy and hold"
-                value={reveal?.index_return ?? null}
-              />
-            </div>
-            {reveal ? (
-              <p className="mt-3 text-sm text-ink">
-                {vsIndexText(myReturn, reveal.index_return)}
-              </p>
-            ) : null}
-          </>
-        )}
-      </Card>
-
-      <Card className="grid grid-cols-2 gap-4 p-5">
-        <Stat
-          label="Rank"
-          hint={reveal ? `of ${reveal.class.length}` : undefined}
-        >
-          {me ? ordinal(me.rank) : "—"}
-        </Stat>
-        <Stat label="Sharpe" hint="annualized">
-          {sharpeText(account.sharpe)}
-        </Stat>
-        <Stat label="Drawdown" hint="worst fall">
-          {account.maxDrawdown > 0
-            ? `−${percentText(account.maxDrawdown)}`
-            : "0%"}
-        </Stat>
-        <Stat label="Turnover" hint="a year">
-          {mine ? `${Number(Number(mine.turnover).toFixed(2))}×` : "—"}
-        </Stat>
-      </Card>
-
-      {reveal ? (
-        <>
-          <RealMarket reveal={reveal} simulated={simulated} />
-          <Timeline
-            reveal={reveal}
-            period={model.cfg.period}
-            simulated={simulated}
-          />
-          <Card className="p-5">
-            <SectionTitle>Did trading more pay?</SectionTitle>
+      <main className="mx-auto grid w-full max-w-[1480px] gap-4 p-3 sm:p-4 lg:gap-5 lg:p-5">
+        <Pane className="grid overflow-hidden lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="min-w-0 p-4 sm:p-5">
+            <h1 className="text-[15px] !font-medium text-ink-muted">Final account value</h1>
+            <CountUp
+              value={account.nlv}
+              from={account.startingCash}
+              duration={1600}
+              format={centsText}
+              className="num mt-1 block text-[40px] font-semibold leading-tight tracking-tight text-ink sm:text-5xl sm:leading-tight"
+            />
             <p className="mt-1 text-sm text-ink-muted">
-              Every dot is a classmate. You are the amber one.
+              <Change value={account.change} money caret className="font-semibold" />{" "}
+              <Change value={account.changePct} className="font-semibold" /> on {centsText(account.startingCash)}
             </p>
-            <div className="mt-3">
-              <ClassTurnover reveal={reveal} />
-            </div>
-          </Card>
-        </>
-      ) : reveal === undefined ? (
-        <Card className="p-5">
-          <RevealSkeleton rows={4} />
-        </Card>
-      ) : null}
+            <AccountChart model={model} />
+          </div>
 
-      <Link href="/" className={buttonClasses("secondary", "md", "w-full")}>
-        Home
-      </Link>
-    </main>
+          <div className="border-t-hair border-line p-4 sm:p-5 lg:border-l-hair lg:border-t-0">
+            <h2 className="text-[15px] text-ink">You vs the index fund</h2>
+            {reveal ? (
+              <p className="mt-2 text-sm leading-5 text-ink">{vsIndexText(myReturn, reveal.index_return)}</p>
+            ) : null}
+            <dl className="mt-3 divide-y-hair divide-line border-t-hair border-line [&>div]:min-h-[42px]">
+              <Row label="You" strong>
+                {waiting ? <Skel className="h-4 w-16" /> : <Change value={myReturn} />}
+              </Row>
+              <Row label="Buy and hold" strong>
+                {waiting ? <Skel className="h-4 w-16" /> : <Change value={reveal?.index_return ?? null} />}
+              </Row>
+              <Row label="Rank">
+                {me ? ordinal(me.rank) : "—"}
+                {reveal ? ` of ${reveal.class.length}` : ""}
+              </Row>
+              <Row label="Sharpe, annualized">{sharpeText(account.sharpe)}</Row>
+              <Row label="Drawdown, the worst fall">
+                {account.maxDrawdown > 0 ? `−${percentText(account.maxDrawdown)}` : "0%"}
+              </Row>
+              <Row label="Turnover a year">
+                {waiting ? (
+                  <Skel className="h-4 w-12" />
+                ) : mine ? (
+                  `${Number(Number(mine.turnover).toFixed(2))}×`
+                ) : (
+                  "—"
+                )}
+              </Row>
+            </dl>
+          </div>
+        </Pane>
+
+        {reveal === null ? <RevealError onRetry={retry} /> : null}
+
+        {reveal !== null ? (
+          <div className="grid items-start gap-4 lg:grid-cols-2 lg:gap-5">
+            {reveal ? (
+              <>
+                <RealMarket reveal={reveal} simulated={simulated} />
+                <div className="grid min-w-0 gap-4 lg:gap-5">
+                  <Timeline reveal={reveal} period={cfg.period} simulated={simulated} />
+                  <Pane className="pb-5">
+                    <PaneHead title="Did trading more pay?" className="sm:px-5" />
+                    <div className="px-4 sm:px-5">
+                      <p className="mb-3 text-[13px] text-ink-muted">
+                        Every dot is a classmate.{mine ? " Yours is the blue one." : ""}
+                      </p>
+                      <ClassTurnover reveal={reveal} height={320} />
+                    </div>
+                  </Pane>
+                </div>
+              </>
+            ) : (
+              <>
+                <Pane className="p-5">
+                  <RevealSkeleton rows={8} />
+                </Pane>
+                <Pane className="p-5">
+                  <RevealSkeleton rows={8} />
+                </Pane>
+              </>
+            )}
+          </div>
+        ) : null}
+      </main>
+    </div>
   );
 }
 
-function Versus({
-  label,
-  value,
-  me = false,
-}: {
-  label: string;
-  value: number | null;
-  me?: boolean;
-}) {
+/** The account's value every day of the game, against the starting cash. */
+function AccountChart({ model }: { model: TradingModel }) {
+  const { account, accountRounds, cfg } = model;
+  const noun = periodNoun(cfg.period);
+  const series = useMemo(
+    () => accountSeries(accountRounds, account.startingCash),
+    [accountRounds, account.startingCash],
+  );
+  const points = useMemo(
+    () => series.map((p) => ({ x: p.i, value: p.value, label: p.round === 0 ? "Start" : `${noun} ${p.round}` })),
+    [series, noun],
+  );
+  const ticks = useMemo(() => roundTicks(series, 5, (r) => periodCode(cfg.period, r)), [series, cfg.period]);
+  const axis = useMemo(() => {
+    const values = points.map((p) => p.value);
+    return axisMoney(Math.min(...values), Math.max(...values));
+  }, [points]);
+  if (accountRounds.length === 0) return null;
   return (
-    <div
-      className={clsx(
-        "rounded-xl border-2 border-ink px-3 py-2.5",
-        me ? "bg-brand-soft" : "bg-play-soft",
-      )}
-    >
-      <div className="font-display text-[11px] font-extrabold uppercase tracking-wide text-ink-muted">
-        {label}
-      </div>
-      <div className="mt-1">
-        <ChangeChip value={value} />
-      </div>
+    <div className="mt-3 h-56 lg:h-64">
+      <PriceChart
+        points={points}
+        format={axis}
+        tagFormat={centsText}
+        baseline={account.startingCash}
+        ticks={ticks}
+        ariaLabel={`Account value over the game, ${returnText(account.changePct)}. Use the arrow keys to read values.`}
+      />
     </div>
   );
 }
@@ -196,43 +193,52 @@ function Versus({
  * The era and the real companies behind the fake names, with each one's price
  * change over the game; on the simulated market, just how each company did.
  */
-function RealMarket({
-  reveal,
-  simulated,
-}: {
-  reveal: TradingReveal;
-  simulated: boolean;
-}) {
+function RealMarket({ reveal, simulated }: { reveal: TradingReveal; simulated: boolean }) {
   return (
-    <Card className="p-5">
-      <SectionTitle>
-        {simulated ? "How each company did" : `It was ${eraText(reveal)}`}
-      </SectionTitle>
-      <p className="mt-1 text-sm text-ink-muted">
-        {simulated
-          ? "A simulated market: generated prices, no real companies."
-          : "Every price was real. Only the names were changed."}
-      </p>
-      <ul className="mt-3 divide-y divide-ink/10">
-        {reveal.instruments.map((i) => (
-          <li key={i.slot} className="flex items-center gap-3 py-2.5">
-            <TickerBadge ticker={i.ticker} kind={i.kind} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-bold text-ink">
-                {simulated ? i.name : i.real_name}
-              </span>
-              <span className="block truncate font-mono text-xs text-ink-muted">
-                {simulated ? i.sector : i.real_ticker}
-                {!simulated && i.current_name && i.current_name !== i.real_name
-                  ? ` · today ${i.current_name}`
-                  : ""}
-              </span>
-            </span>
-            <ChangeChip value={i.price_change} size="sm" />
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <Pane className="overflow-hidden">
+      <div className="px-4 pb-4 pt-4 sm:px-5">
+        <h2 className={clsx("text-ink", simulated ? "text-sm" : "num text-3xl tracking-tight")}>
+          {simulated ? "How each company did" : `It was ${eraText(reveal)}`}
+        </h2>
+        <p className="mt-1 text-[13px] text-ink-muted">
+          {simulated
+            ? "A simulated market: generated prices, no real companies."
+            : "Every price was real. Only the names were changed."}
+        </p>
+      </div>
+      <table className="w-full table-fixed border-collapse border-t-hair border-line">
+        <thead>
+          <tr>
+            <th scope="col" className={clsx(TH, "w-[5.5rem] sm:first:pl-5")}>
+              {simulated ? "Ticker" : "You saw"}
+            </th>
+            <th scope="col" className={TH}>
+              {simulated ? "Company" : "Real company"}
+            </th>
+            <th scope="col" className={clsx(TH_NUM, "w-[7.5rem] sm:last:pr-5")}>
+              Price change
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y-hair divide-line">
+          {reveal.instruments.map((i) => (
+            <tr key={i.slot}>
+              <td className={clsx(TD, "text-ink-muted sm:first:pl-5")}>{i.ticker}</td>
+              <td className={clsx(TD, "!whitespace-normal")}>
+                <span className="font-semibold">{simulated ? i.name : i.real_name}</span>{" "}
+                <span className="block text-xs text-ink-muted sm:inline sm:text-[13px]">
+                  {simulated ? i.sector : i.real_ticker}
+                  {!simulated && i.current_name && i.current_name !== i.real_name ? `, today ${i.current_name}` : ""}
+                </span>
+              </td>
+              <td className={clsx(TD_NUM, "sm:last:pr-5")}>
+                <Change value={i.price_change} className="font-medium" />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Pane>
   );
 }
 
@@ -253,86 +259,64 @@ function Timeline({
   const names = new Map(reveal.instruments.map((i) => [i.slot, i]));
   const traded = reveal.my_fills.length > 0;
   return (
-    <Card className="p-5">
-      <SectionTitle>
-        {simulated
-          ? "Your trades, period by period"
-          : "Your trades on the real calendar"}
-      </SectionTitle>
+    <Pane className="overflow-hidden">
+      <PaneHead
+        title={simulated ? "Your trades, period by period" : "Your trades on the real calendar"}
+        className="sm:px-5"
+      />
       {!traded ? (
-        <p className="mt-1 text-sm text-ink-muted">
-          You made no trades. Here is what happened.
-        </p>
+        <p className="px-4 pb-3 text-[13px] text-ink-muted sm:px-5">You made no trades. Here is what happened.</p>
       ) : null}
       {periods.length === 0 ? (
-        <p className="mt-3 text-sm text-ink-muted">Nothing to show.</p>
+        <Empty>Nothing to show.</Empty>
       ) : (
-        <ol className="mt-4 space-y-5 border-l-2 border-ink/15 pl-4">
+        <ol className="divide-y-hair divide-line border-t-hair border-line">
           {shown.map((p) => (
-            <li key={p.round} className="relative">
-              <span
-                aria-hidden="true"
-                className={clsx(
-                  "absolute -left-[23px] top-1 h-3 w-3 rounded-full border-2 border-ink",
-                  p.fills.length ? "bg-brand" : "bg-surface",
-                )}
-              />
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-display text-sm font-extrabold text-ink">
-                  {p.span}
-                </span>
+            <li
+              key={p.round}
+              className="grid gap-x-5 gap-y-2 px-4 py-3.5 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:px-5"
+            >
+              <div className="flex items-baseline justify-between gap-3 text-[13px] sm:block">
+                <span className="num font-semibold text-ink">{p.span}</span>
                 {p.indexReturn != null ? (
-                  <span className="flex items-center gap-1.5 text-xs text-ink-muted">
-                    Index <ChangeChip value={p.indexReturn} size="sm" />
+                  <span className="text-xs text-ink-muted sm:mt-0.5 sm:block">
+                    Index <Change value={p.indexReturn} className="font-medium" />
                   </span>
                 ) : null}
               </div>
-              {p.headlines.map((h) => (
-                <p
-                  key={h.month + h.text}
-                  className="mt-1.5 flex gap-1.5 text-sm text-ink-muted"
-                >
-                  <Newspaper aria-hidden="true" className="mt-0.5 shrink-0" />
-                  <span>
-                    <span className="font-mono text-xs">
-                      {cal.month(h.month)}
-                    </span>{" "}
-                    {h.text}
-                  </span>
-                </p>
-              ))}
-              {p.fills.length ? (
-                <ul className="mt-2 space-y-1">
-                  {p.fills.map((f, k) => (
-                    <li key={k} className="flex gap-2 text-sm text-ink">
-                      <span className="w-[5.5rem] shrink-0 font-mono text-xs leading-5 text-ink-muted">
-                        {cal.date(f.date)}
-                      </span>
-                      <span
-                        className={clsx(
-                          f.reason !== "order" && "font-semibold text-loss",
-                        )}
-                      >
-                        {fillText(f, names.get(f.slot), simulated)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
+              <div className="min-w-0 space-y-1.5 text-[13px] leading-5">
+                {p.headlines.map((h) => (
+                  <p key={h.month + h.text} className="flex gap-2 text-ink-muted">
+                    <Newspaper aria-hidden="true" className="mt-[3px] shrink-0" />
+                    <span>
+                      <span className="num">{cal.month(h.month)}:</span> {h.text}
+                    </span>
+                  </p>
+                ))}
+                {p.fills.length ? (
+                  <ul className="space-y-1">
+                    {p.fills.map((f, k) => (
+                      <li key={k} className="flex gap-3 text-ink">
+                        <span className="num w-[6.5rem] shrink-0 text-ink-muted">{cal.date(f.date)}</span>
+                        <span className={clsx("num min-w-0", f.reason !== "order" && "font-semibold text-loss")}>
+                          {fillText(f, names.get(f.slot), simulated)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
             </li>
           ))}
         </ol>
       )}
       {periods.length > FIRST_PERIODS ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="mt-3 w-full"
-          onClick={() => setAll((v) => !v)}
-        >
-          {all ? "Show fewer" : `Show all ${periods.length} periods`}
-        </Button>
+        <div className="border-t-hair border-line p-2">
+          <Btn variant="ghost" size="sm" className="w-full" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+            {all ? "Show fewer" : `Show all ${periods.length} periods`}
+          </Btn>
+        </div>
       ) : null}
-    </Card>
+    </Pane>
   );
 }

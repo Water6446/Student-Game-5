@@ -1,37 +1,27 @@
 "use client";
 
-import { useState } from "react";
-import { Banner, Card, SectionTitle } from "@/components/ui";
-import { ListChecks } from "@/components/icons";
-import { OrderRow } from "@/components/markets/rows";
-import { periodNoun } from "@/lib/markets/clock";
-import { priceText, SIDE_TEXT, sharesText } from "@/lib/markets/format";
-import type { MarketOrderRow } from "@/lib/markets/db";
+import { useMemo, useState } from "react";
+import { clsx } from "@/components/clsx";
+import { InfoTip } from "@/components/ui";
+import {
+  fillLine,
+  ForcedFillRow,
+  forcedText,
+  orderNumbers,
+  OrderRow,
+  OrderStatusTag,
+} from "@/components/markets/rows";
+import { Btn, Empty, Notice, Pane, PaneHead, Tag, TD, TD_NUM, TH, TH_NUM } from "@/components/markets/ui";
+import { periodCode, periodNoun } from "@/lib/markets/clock";
+import { centsText, priceText, SIDE_TEXT, sharesText, TYPE_TEXT } from "@/lib/markets/format";
+import type { MarketFillRow, MarketOrderRow } from "@/lib/markets/db";
+import { orderEntries } from "@/lib/markets/trading/view";
 import type { TradingActions, TradingModel } from "./model";
 
-const placedAt = (o: MarketOrderRow) => Date.parse(o.placed_at) || 0;
-
-/**
- * Open orders first (cancellable while trading is open), then everything that
- * has finished, newest round first, each with its fills or the reason it did
- * not fill.
- */
-export function OrdersList({ model, actions }: { model: TradingModel; actions: TradingActions }) {
-  const noun = periodNoun(model.cfg.period);
-  const tickers = new Map(model.listings.map((l) => [l.slot, l.ticker]));
-  const open = model.orders.filter((o) => o.status === "open").sort((a, b) => placedAt(a) - placedAt(b));
-  const done = model.orders
-    .filter((o) => o.status !== "open")
-    .sort((a, b) => b.placed_round - a.placed_round || placedAt(b) - placedAt(a));
-  // Margin-call sales and delisting payouts have no order behind them.
-  const forced = model.fills.filter((f) => f.reason !== "order");
-  const rounds = [...new Set([...done.map((o) => o.placed_round), ...forced.map((f) => f.round_number)])].sort(
-    (a, b) => b - a,
-  );
+/** Cancelling, one order at a time, with the reason when the server refuses. */
+export function useCancelOrder(actions: TradingActions) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const canCancel = model.phase === "open";
-
   async function cancel(id: string) {
     setBusyId(id);
     setError(null);
@@ -40,31 +30,43 @@ export function OrdersList({ model, actions }: { model: TradingModel; actions: T
     actions.log("order_cancel", { order_id: id, ok: !err });
     setBusyId(null);
   }
+  return { busyId, error, cancel };
+}
+
+const HOW_ORDERS_FILL = (noun: string) =>
+  `Orders fill as the ${noun.toLowerCase()} plays out. Open buy and short orders hold buying power until they fill or you cancel them.`;
+
+/** The phone's orders: the open ones, then each round's, newest first. */
+export function OrdersList({ model, actions }: { model: TradingModel; actions: TradingActions }) {
+  const noun = periodNoun(model.cfg.period);
+  const tickers = new Map(model.listings.map((l) => [l.slot, l.ticker]));
+  const { open, done } = useMemo(() => orderEntries(model.orders, model.fills), [model.orders, model.fills]);
+  const rounds = [...new Set(done.map((e) => e.round))];
+  const { busyId, error, cancel } = useCancelOrder(actions);
+  const canCancel = model.phase === "open";
+  const tickerOf = (slot: number) => tickers.get(slot) ?? `#${slot}`;
 
   return (
     <>
-      <h1 className="font-display text-3xl font-black uppercase tracking-tight text-ink">Orders</h1>
-      {error ? <Banner kind="error">{error}</Banner> : null}
+      <h1 className="px-4 pt-4 text-2xl text-ink sm:px-0">Orders</h1>
+      {error ? (
+        <Notice tone="error" title="That order was not cancelled.">
+          {error}
+        </Notice>
+      ) : null}
 
-      <Card>
-        <SectionTitle
-          icon={<ListChecks />}
-          info={`Orders fill as the ${noun.toLowerCase()} plays out. Open buy and short orders hold buying power until they fill or you cancel them.`}
-          infoLabel="About open orders"
-        >
-          Open
-        </SectionTitle>
+      <Pane className="max-sm:rounded-none max-sm:border-x-0">
+        <PaneHead title="Open" count={open.length || null} info={HOW_ORDERS_FILL(noun)} />
         {open.length === 0 ? (
-          <p className="mt-3 font-editorial text-sm italic text-ink-muted">No open orders.</p>
+          <p className="px-4 pb-4 text-sm text-ink-muted">No open orders.</p>
         ) : (
-          <div className="mt-1 divide-y divide-ink/10">
+          <div className="divide-y-hair divide-line border-t-hair border-line">
             {open.map((o) => (
               <OrderRow
                 key={o.id}
                 order={o}
-                ticker={tickers.get(o.slot) ?? `#${o.slot}`}
+                ticker={tickerOf(o.slot)}
                 placed={`${noun} ${o.placed_round}`}
-                fills={model.fills}
                 canCancel={canCancel}
                 busy={busyId === o.id}
                 onCancel={() => void cancel(o.id)}
@@ -73,49 +75,196 @@ export function OrdersList({ model, actions }: { model: TradingModel; actions: T
           </div>
         )}
         {open.length > 0 && !canCancel ? (
-          <p className="mt-2 text-xs text-ink-subtle">Orders can be cancelled while trading is open.</p>
+          <p className="px-4 pb-3 text-xs text-ink-subtle">You can cancel orders while the market is open.</p>
         ) : null}
-      </Card>
+      </Pane>
 
       {rounds.map((r) => (
-        <Card key={r}>
-          <SectionTitle>{`${noun} ${r}`}</SectionTitle>
-          <div className="mt-1 divide-y divide-ink/10">
+        <Pane key={r} className="max-sm:rounded-none max-sm:border-x-0">
+          <PaneHead title={`${noun} ${r}`} />
+          <div className="divide-y-hair divide-line border-t-hair border-line">
             {done
-              .filter((o) => o.placed_round === r)
-              .map((o) => (
-                <OrderRow
-                  key={o.id}
-                  order={o}
-                  ticker={tickers.get(o.slot) ?? `#${o.slot}`}
-                  placed={`${noun} ${o.placed_round}`}
-                  fills={model.fills}
-                />
-              ))}
-            {forced
-              .filter((f) => f.round_number === r)
-              .map((f) => (
-                <div key={f.id} className="py-3">
-                  <div className="text-sm font-bold text-ink">
-                    {SIDE_TEXT[f.side]} {sharesText(Number(f.quantity))} {tickers.get(f.slot) ?? `#${f.slot}`} @{" "}
-                    {priceText(Number(f.price))}
-                  </div>
-                  <div className="mt-1 text-xs font-semibold text-loss">
-                    {f.reason === "margin_call"
-                      ? "Margin call: sold to bring the account back above its maintenance requirement"
-                      : "The company stopped trading: settled at its final value"}
-                  </div>
-                </div>
-              ))}
+              .filter((e) => e.round === r)
+              .map((e) =>
+                e.kind === "order" ? (
+                  <OrderRow
+                    key={e.order.id}
+                    order={e.order}
+                    ticker={tickerOf(e.order.slot)}
+                    placed={`${noun} ${e.round}`}
+                    fills={e.fills}
+                  />
+                ) : (
+                  <ForcedFillRow
+                    key={e.fill.id}
+                    fill={e.fill}
+                    ticker={tickerOf(e.fill.slot)}
+                    placed={`${noun} ${e.round}`}
+                  />
+                ),
+              )}
           </div>
-        </Card>
+        </Pane>
       ))}
 
-      {model.orders.length === 0 ? (
-        <p className="text-center font-editorial text-sm italic text-ink-muted">
-          Orders you place show up here, with their fills.
-        </p>
+      {open.length === 0 && done.length === 0 ? (
+        <p className="px-4 text-center text-sm text-ink-muted">Orders you place show up here, with their fills.</p>
       ) : null}
+    </>
+  );
+}
+
+const FROM_XL = "hidden xl:table-cell";
+const FROM_WIDE = "hidden min-[1440px]:table-cell";
+
+/** The desk's order blotter: open orders first, then every finished one. */
+export function OrdersTable({
+  model,
+  actions,
+  selected,
+  onOpen,
+}: {
+  model: TradingModel;
+  actions: TradingActions;
+  selected: number | null;
+  onOpen: (slot: number) => void;
+}) {
+  const noun = periodNoun(model.cfg.period);
+  const tickers = new Map(model.listings.map((l) => [l.slot, l.ticker]));
+  const { open, done } = useMemo(() => orderEntries(model.orders, model.fills), [model.orders, model.fills]);
+  const { busyId, error, cancel } = useCancelOrder(actions);
+  const canCancel = model.phase === "open";
+
+  if (open.length === 0 && done.length === 0) {
+    return <Empty>No orders yet. Orders you place show up here, with their fills.</Empty>;
+  }
+
+  const symbol = (slot: number) => (
+    <button
+      type="button"
+      onClick={() => onOpen(slot)}
+      aria-current={slot === selected ? "true" : undefined}
+      className="focus-inset rounded font-semibold text-ink hover:text-play hover:underline"
+    >
+      {tickers.get(slot) ?? `#${slot}`}
+    </button>
+  );
+
+  const orderRow = (o: MarketOrderRow, fills: MarketFillRow[]) => {
+    const n = orderNumbers(o);
+    const size = n.quantity != null ? sharesText(n.quantity) : centsText(n.notional ?? 0);
+    const prices = [
+      n.stop_price != null ? `Stop ${priceText(n.stop_price)}` : null,
+      n.limit_price != null ? `Limit ${priceText(n.limit_price)}` : null,
+    ].filter(Boolean);
+    return (
+      <tr key={o.id} className={clsx("border-b-hair border-line", o.slot === selected && "bg-play-soft")}>
+        <td className={TD}>{symbol(o.slot)}</td>
+        <td className={TD}>
+          {SIDE_TEXT[o.side]} <span className="num font-medium">{size}</span>
+        </td>
+        <td className={clsx(TD, FROM_XL)}>{TYPE_TEXT[o.order_type]}</td>
+        <td className={clsx(TD, "num", FROM_XL)}>{prices.length ? prices.join(", ") : "Market price"}</td>
+        <td className={clsx(TD, FROM_WIDE)}>{o.tif === "gtc" ? "Until cancelled" : `This ${noun.toLowerCase()}`}</td>
+        <td className={TD_NUM}>{periodCode(model.cfg.period, o.placed_round)}</td>
+        <td className={clsx(TD, "!whitespace-normal")}>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <OrderStatusTag order={o} />
+            {fills.map((f) => (
+              <span key={f.id} className="num">
+                {fillLine(f)}
+              </span>
+            ))}
+            {o.status === "rejected" && o.reject_reason ? (
+              <span className="text-loss">{o.reject_reason}</span>
+            ) : null}
+          </span>
+        </td>
+        <td className={clsx(TD, "text-right")}>
+          {o.status === "open" ? (
+            <Btn
+              variant="outline"
+              size="sm"
+              className="lg:!min-h-[26px]"
+              disabled={!canCancel || busyId === o.id}
+              onClick={() => void cancel(o.id)}
+              aria-label={`Cancel order: ${tickers.get(o.slot) ?? o.slot}`}
+              title={canCancel ? undefined : "You can cancel orders while the market is open"}
+            >
+              Cancel
+            </Btn>
+          ) : null}
+        </td>
+      </tr>
+    );
+  };
+
+  return (
+    <>
+      {error ? (
+        <div className="px-4 py-2">
+          <Notice tone="error" title="That order was not cancelled.">
+            {error}
+          </Notice>
+        </div>
+      ) : null}
+      <table className="w-full border-collapse">
+        <thead>
+          <tr>
+            <th scope="col" className={TH}>
+              Symbol
+            </th>
+            <th scope="col" className={TH}>
+              Order
+            </th>
+            <th scope="col" className={clsx(TH, FROM_XL)}>
+              Type
+            </th>
+            <th scope="col" className={clsx(TH, FROM_XL)}>
+              Price
+            </th>
+            <th scope="col" className={clsx(TH, FROM_WIDE)}>
+              Good for
+            </th>
+            <th scope="col" className={TH_NUM}>
+              {noun}
+            </th>
+            <th scope="col" className={TH}>
+              <span className="inline-flex items-center gap-1.5">
+                Status
+                <InfoTip label="About orders">{HOW_ORDERS_FILL(noun)}</InfoTip>
+              </span>
+            </th>
+            <th scope="col" className={TH}>
+              <span className="sr-only">Cancel</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {open.map((o) => orderRow(o, []))}
+          {done.map((e) =>
+            e.kind === "order" ? (
+              orderRow(e.order, e.fills)
+            ) : (
+              <tr key={e.fill.id} className={clsx("border-b-hair border-line", e.fill.slot === selected && "bg-play-soft")}>
+                <td className={TD}>{symbol(e.fill.slot)}</td>
+                <td className={TD}>
+                  {SIDE_TEXT[e.fill.side]} <span className="num font-medium">{sharesText(Number(e.fill.quantity))}</span>
+                </td>
+                <td className={clsx(TD, FROM_XL)}>Forced</td>
+                <td className={clsx(TD, "num", FROM_XL)}>{priceText(Number(e.fill.price))}</td>
+                <td className={clsx(TD, FROM_WIDE)} />
+                <td className={TD_NUM}>{periodCode(model.cfg.period, e.round)}</td>
+                <td className={clsx(TD, "!whitespace-normal")}>
+                  <Tag tone="warn">{e.fill.reason === "margin_call" ? "Margin call" : "Delisted"}</Tag>{" "}
+                  {forcedText(e.fill.reason)}
+                </td>
+                <td className={TD} />
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
     </>
   );
 }

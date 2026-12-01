@@ -11,7 +11,7 @@ import { useRoundPhase } from "@/components/use-round-phase";
 import { useBehaviorLog } from "@/components/use-behavior-log";
 import { useCountdown } from "@/components/markets/use-countdown";
 import { useMyConditions } from "@/components/markets/use-friction";
-import { Banner, Button, PageSkeleton } from "@/components/ui";
+import { DeskSkeleton, DeskStatus } from "@/components/markets/DeskStates";
 import { mayLog } from "@/lib/research/consent";
 import { FRICTION_PRESETS } from "@/lib/research/friction";
 import {
@@ -144,14 +144,13 @@ export function TradingPlay({
 
   if (!conditions) {
     return conditionsFailed ? (
-      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 px-4">
-        <Banner kind="error">Couldn&apos;t load your game. Check your connection and try again.</Banner>
-        <Button variant="secondary" onClick={retry}>
-          Try again
-        </Button>
-      </main>
+      <DeskStatus
+        title="Couldn't load your game"
+        body="Check your connection and try again."
+        primary={{ label: "Try again", onClick: retry }}
+      />
     ) : (
-      <PageSkeleton label="Loading your game" width="max-w-md" />
+      <DeskSkeleton label="Loading your game" layout="workspace" />
     );
   }
 

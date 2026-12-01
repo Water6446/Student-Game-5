@@ -1,0 +1,200 @@
+/* ── The trading desk: the paper trading game's own look (DESIGN.md §12).
+   Neutral panes, one-pixel lines, one accent, tabular figures. It is NOT
+   Academy Arcade: nothing here may reach the rest of the site.
+
+   The scope is the class `desk`. Two things wear it:
+   - <html>, while a /markets/trade screen is mounted (components/markets/
+     DeskTheme.tsx), so toasts, dialogs and tips portalled to <body> match;
+   - the marketing pages' static replica (MarketsPreview), on its own element.
+
+   It re-points the same semantic tokens the site uses (surface, ink, gain...),
+   so `bg-surface` and `text-ink` mean "the desk's surface" in here. Every text
+   pair below is at least 4.5:1 in both themes; line-strong is at least 3:1. */
+
+.desk {
+  color-scheme: light;
+
+  --paper: 243 245 248; /* #F3F5F8 the gutter behind panes */
+  --paper-2: 238 241 245; /* #EEF1F5 wells, hover, pressed */
+  --surface: 255 255 255; /* panes */
+  --paper-inverse: 255 255 255; /* text on an ink fill */
+
+  --ink: 16 21 28; /* #10151C */
+  --ink-muted: 76 87 103; /* #4C5767 */
+  --ink-subtle: 95 107 124; /* #5F6B7C */
+
+  --line: 225 229 235; /* #E1E5EB hairlines between panes and rows */
+  --line-strong: 126 136 151; /* #7E8897 a control's edge */
+
+  /* amber is only ever "careful": a warning, a frozen account, a margin loan */
+  --brand: 242 184 75; /* #F2B84B */
+  --brand-strong: 138 83 0; /* #8A5300 */
+  --brand-soft: 255 243 220; /* #FFF3DC */
+
+  --gain: 8 116 67; /* #087443 */
+  --gain-soft: 228 245 236; /* #E4F5EC */
+  --loss: 196 40 45; /* #C4282D */
+  --loss-soft: 253 235 234; /* #FDEBEA */
+
+  --play: 27 87 214; /* #1B57D6 the one accent: actions, selection, "you" */
+  --play-soft: 232 239 252; /* #E8EFFC */
+
+  --on-fill: 255 255 255;
+
+  /* what floats above the panes: menus, sheets, dialogs, toasts */
+  --desk-float: 0 1px 2px rgb(16 21 28 / 0.06), 0 12px 32px rgb(16 21 28 / 0.16);
+}
+
+.desk[data-theme="dark"] {
+  color-scheme: dark;
+
+  --paper: 10 13 18; /* #0A0D12 */
+  --paper-2: 27 34 44; /* #1B222C */
+  --surface: 17 22 29; /* #11161D */
+  --paper-inverse: 10 13 18;
+
+  --ink: 237 241 246; /* #EDF1F6 */
+  --ink-muted: 169 180 194; /* #A9B4C2 */
+  --ink-subtle: 140 152 168; /* #8C98A8 */
+
+  --line: 37 45 57; /* #252D39 */
+  --line-strong: 104 117 135; /* #687587 */
+
+  --brand: 242 184 75;
+  --brand-strong: 242 184 75;
+  --brand-soft: 46 36 17; /* #2E2411 */
+
+  --gain: 53 201 136; /* #35C988 */
+  --gain-soft: 16 41 31; /* #10291F */
+  --loss: 255 112 105; /* #FF7069 */
+  --loss-soft: 51 25 27; /* #33191B */
+
+  --play: 120 169 255; /* #78A9FF */
+  --play-soft: 23 38 63; /* #17263F */
+
+  --on-fill: 8 16 27; /* #08101B */
+
+  --desk-float: 0 0 0 1px rgb(255 255 255 / 0.06), 0 16px 40px rgb(0 0 0 / 0.6);
+}
+
+/* One typeface for everything. (0,1,1) so it beats next/font's own class,
+   which sets the site's faces on the same element. */
+html.desk,
+.desk:not(html) {
+  --font-sans: var(--font-desk);
+  --font-display: var(--font-desk);
+  --font-editorial: var(--font-desk);
+  --font-mono: var(--font-desk);
+}
+
+/* No dot grid behind a trading screen. */
+html.desk body {
+  background-image: none;
+}
+
+/* Headings are sentences here, not shouts. :where() keeps this below every
+   utility class, so a screen can still size its own headings. */
+:where(.desk) h1,
+:where(.desk) h2,
+:where(.desk) h3 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* Figures line up in columns and do not jitter when they change. */
+.desk .num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Focus: an outline, so a scrolling pane cannot clip half of it. Rows that
+   fill their pane turn it inward with .focus-inset. */
+.desk :is(a, button, input, select, textarea, summary, [tabindex="0"], [role="switch"]):focus-visible {
+  outline: 2px solid rgb(var(--play));
+  outline-offset: 2px;
+  box-shadow: none;
+}
+.desk .focus-inset:focus-visible {
+  outline-offset: -2px;
+}
+/* A field whose frame lights up instead (.desk-field). */
+.desk .desk-field input:focus-visible,
+.desk .desk-field select:focus-visible {
+  outline: none;
+}
+.desk .desk-field:focus-within {
+  border-color: rgb(var(--play));
+  box-shadow: 0 0 0 1px rgb(var(--play));
+}
+
+.desk ::selection {
+  background: rgb(var(--play) / 0.2);
+}
+
+/* A sticky header cell and its bottom line. A border would scroll away from a
+   collapsed table, and an inset shadow leaves faint seams between cells. */
+.desk .desk-th {
+  background: linear-gradient(rgb(var(--line)), rgb(var(--line))) bottom / 100% 1px no-repeat rgb(var(--surface));
+}
+
+/* Scrolling panes: a thin bar that belongs to the pane. Positioned, so the
+   screen-reader-only text inside (absolute) scrolls with the pane instead of
+   stretching the page. */
+.desk .pane-scroll {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--line-strong) / 0.5) transparent;
+}
+
+/* The period still to be played, drawn as empty hatched space at the right
+   edge of a chart (PriceChart's `ahead`). */
+.desk .chart-ahead {
+  background-image: repeating-linear-gradient(
+    135deg,
+    rgb(var(--ink) / 0.055) 0 1px,
+    transparent 1px 7px
+  );
+}
+
+/* ── Pieces shared with the rest of the site that open on top of the desk:
+   the toast, the confirm and manage-player dialogs, the offline banner and
+   InfoTip. Each carries data-ui; the desk only restyles its shell and the
+   plain controls inside. */
+html.desk [data-ui="toast"],
+html.desk [data-ui="dialog"],
+html.desk [data-ui="tip"],
+html.desk [data-ui="banner"] {
+  border: 1px solid rgb(var(--line));
+  border-radius: 10px;
+  box-shadow: var(--desk-float);
+}
+html.desk [data-ui="dialog"] {
+  border-radius: 14px;
+}
+html.desk [data-ui="toast"] {
+  font-weight: 500;
+}
+html.desk [data-ui="toast"] > span:first-child {
+  border: 0;
+  color: rgb(var(--on-fill));
+}
+html.desk [data-ui="dialog"] h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+html.desk [data-ui="dialog"] :is(button, input).border-ink,
+html.desk [data-ui="banner"] button.border-ink,
+html.desk [data-ui="dialog"] [role="alert"] {
+  border: 1px solid rgb(var(--line-strong));
+  border-radius: 8px;
+  box-shadow: none;
+  font-weight: 600;
+  transform: none;
+}
+html.desk [data-ui="dialog"] button.text-white {
+  border-color: transparent;
+  color: rgb(var(--on-fill));
+}

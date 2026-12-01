@@ -8,6 +8,7 @@ export type BehaviorEventType =
   | "screen_view"
   | "stock_view"
   | "chart_range"
+  | "chart_type"
   | "chart_scrub"
   | "leaderboard_view"
   | "news_view"

@@ -1,6 +1,7 @@
 "use client";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { AppBar } from "@/components/markets/AppBar";
 import { TradingSetupForm } from "@/components/markets/host/TradingSetupForm";
 import { PreviewBar } from "./PreviewBar";
 
@@ -18,7 +19,8 @@ export function SetupPreview() {
   return (
     <>
       <PreviewBar view="setup" phase="lobby" round={1} />
-      <main className="mx-auto max-w-2xl px-4 py-8 sm:px-6 sm:py-12">
+      <AppBar home={{ href: "/host", label: "Back to your dashboard" }} />
+      <main>
         <TradingSetupForm supabase={NO_DB} />
       </main>
     </>

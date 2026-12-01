@@ -5,7 +5,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Design
 
 This project — and every new game in this in-class/student-game family — follows
-a single design system documented in **[DESIGN.md](./DESIGN.md)**.
+a single design system documented in **[DESIGN.md](./DESIGN.md)**, with one
+exception: the paper trading game's screens (`/markets/trade/*`) look like a
+brokerage app and follow **DESIGN.md §12** instead (the owner asked for a clear
+break from the site's look). Never give them the Academy Arcade look, and never
+use their look anywhere else. The `/markets` hub is a site page.
 
 **Before building or changing any UI, read `DESIGN.md` and follow it exactly:**
 the "Academy Arcade" identity (warm paper, ink-black borders, hard offset
@@ -20,6 +24,12 @@ Use the semantic Tailwind classes (`bg-surface`, `text-ink`, `border-ink`,
 `indigo-*` / `emerald-N`. Note `brand` (amber) is a fill behind **ink** text,
 never gold text on white. When starting a brand-new game, copy the foundation
 files listed in DESIGN.md §11 and build from the `ui.tsx` primitives.
+
+In the trading screens the same classes mean the desk's colours: `play` (blue)
+is the only accent, amber only ever means "careful", text on a solid fill is
+`text-on-fill`, and lines are `border-hair`. Build them from
+`components/markets/ui.tsx`, not `components/ui.tsx` (`InfoTip` and `CountUp`
+aside), and check both themes, 1440px, 375px and a 720p projector.
 
 ## Mechanics
 
@@ -161,12 +171,20 @@ Paper trading follows the same layers under its own names:
 `use-live-rows.ts`, computed reads through their RPCs, refetched when a period
 is revealed); `components/markets/student/TradingPlay.tsx` turns them into a
 `TradingModel` plus `TradingActions` (place/cancel/rename/log), and every
-student screen renders only that model. The host side is the same shape:
+student screen renders only that model. `TradingApp` picks the layout at 1024px
+(`DESK_QUERY`): `Workspace` (market list, chart over positions, order ticket, one
+screen tall) or `PhoneApp`; both share the panels, ticket and reveal beside them.
+The research log says which (`layout`), and the docked desktop ticket counts as
+opened on the first click or typed input, not on sight (MECHANICS.md). The host side is the same shape:
 `components/markets/host/use-trading-host.tsx` builds a `HostModel` plus
 `HostActions` for both the control screen (`/markets/trade/host/[id]`) and the
 projector (`…/present`), which only shows aggregates and standings from it;
-`lib/markets/trading/host.ts` derives places moved and period changes from the
-`allocations` rows the resolver writes. The dev-only
+`lib/markets/trading/host.ts` derives places moved, period changes and the lines
+of `ClassChart` (`classLines`) from the `allocations` rows the resolver writes.
+Scrolling panes there use `keepKeys`, so Space never also locks the round.
+`DeskStates.tsx` has the loading and dead-end screens. The theme is the class
+`desk` on `<html>` (`app/desk.css`, put on by `app/markets/trade/layout.tsx`
+before first paint and taken off by `DeskTheme` on the way out). The dev-only
 `/markets/trade/preview?view=setup|student|host|present&phase=…` feeds the same
 screens a synthetic session played through the TS engine. Every `/markets` route 404s unless
 `NEXT_PUBLIC_ENABLE_MARKETS=true` (`.claude/launch.json` has a `dev-markets`
@@ -225,8 +243,8 @@ browser to Supabase so GoTrue sees the real client IP.
 - `app/globals.css` body has a tiled-dot background; some headless screenshot
   tools hang on it (renders fine in real browsers).
 - The site header is mounted **once**, in `app/layout.tsx` (`SiteHeaderGate`) —
-  pages must not render `<SiteHeader />` themselves. Game routes opt out in
-  `lib/site-chrome.ts`; `StatusPage` supplies it there. Its signed-in/out
+  pages must not render `<SiteHeader />` themselves. Game routes, and every
+  `/markets/trade/*` route, opt out in `lib/site-chrome.ts`; `StatusPage` supplies it there. Its signed-in/out
   variants switch on `html[data-auth]` (DESIGN.md §8 "Site header").
 - The host **"Skip email — sign in for testing"** bypass is **live and wanted**
   — the game is still in its testing phase. It sits behind

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  axisMoney,
   centsText,
   compactMoney,
   orderSummary,
@@ -9,6 +10,18 @@ import {
   sharesText,
   signedCents,
 } from "./format";
+
+describe("axisMoney", () => {
+  it("never gives two ticks the same label", () => {
+    expect([12, 12.5, 13].map(axisMoney(11.8, 13.4))).toEqual(["$12.00", "$12.50", "$13.00"]);
+    expect([0.42, 0.425].map(axisMoney(0.418, 0.43))).toEqual(["$0.4200", "$0.4250"]);
+  });
+
+  it("drops the cents once whole dollars tell the ticks apart", () => {
+    expect([10000, 10250].map(axisMoney(9900, 10400))).toEqual(["$10,000", "$10,250"]);
+    expect(axisMoney(-400, 400)(-250)).toBe("−$250");
+  });
+});
 
 describe("trading display formats", () => {
   it("shows shares to at most four places, shorts with a true minus", () => {

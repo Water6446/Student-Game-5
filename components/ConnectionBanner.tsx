@@ -69,6 +69,7 @@ export function ConnectionBanner() {
       className="fixed inset-x-0 top-3 z-[65] flex justify-center px-4"
     >
       <div
+        data-ui="banner"
         className={`flex max-w-md animate-pop-in items-center gap-3 rounded-full border-2 border-ink py-1.5 pl-4 pr-1.5 text-sm font-semibold shadow-card ${
           restored ? "bg-gain-soft text-ink" : "bg-brand-soft text-ink"
         }`}

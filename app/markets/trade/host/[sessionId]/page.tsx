@@ -6,8 +6,7 @@ import { useSupabaseUser } from "@/components/use-supabase-user";
 import { useSession } from "@/components/use-session";
 import { useDocumentTitle } from "@/components/use-document-title";
 import { ConnectionBanner } from "@/components/ConnectionBanner";
-import { StatusPage } from "@/components/StatusPage";
-import { PageSkeleton } from "@/components/ui";
+import { DeskSkeleton, DeskStatus } from "@/components/markets/DeskStates";
 import { sessionTabTitle } from "@/lib/game/session-format";
 import { isTrading } from "@/lib/game/types";
 import { tradeHostPath } from "@/lib/markets/routes";
@@ -19,13 +18,12 @@ export default function TradingHostPage({ params }: { params: { sessionId: strin
   const { session, loading } = useSession(supabase, params.sessionId);
   useDocumentTitle(session ? sessionTabTitle(session, "host") : null);
 
-  if (authLoading || loading) return <PageSkeleton label="Loading session" width="max-w-5xl" />;
+  if (authLoading || loading) return <DeskSkeleton label="Loading session" layout="host" />;
   // RLS shows a session to its players too; the host screens are for its host
   // (whose RPCs would refuse anyone else anyway).
   if (!session || !isTrading(session.config) || session.host_id !== user?.id) {
     return (
-      <StatusPage
-        eyebrow="Session"
+      <DeskStatus
         title="Session not found"
         body="It may have been deleted, or you're not signed in as its host."
         primary={{ label: "Back to host dashboard", href: "/host" }}

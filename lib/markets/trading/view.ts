@@ -9,6 +9,7 @@ import type {
   LedgerKind,
   MarketAccountRoundRow,
   MarketAccountRow,
+  MarketFillRow,
   MarketLedgerRow,
   MarketOrderRow,
   MarketPositionRow,
@@ -31,6 +32,26 @@ export function listingsOf(instruments: SessionInstrumentRow[], snapshot: Market
   return [...instruments]
     .sort((a, b) => a.slot - b.slot)
     .map((i) => ({ ...i, quote: bySlot.get(i.slot) ?? null }));
+}
+
+// How many of the quote's weekly closes fall inside one period. A single week
+// has no line to draw.
+const WEEKS_IN: Record<TradingPeriod, number> = { year: 52, half: 26, quarter: 13, month: 4, week: 0 };
+
+/**
+ * The small line beside a listing's change. It runs from the price that change
+ * is measured from, so the line and the figure can never disagree. Where that
+ * window has no line to draw, it is the past year instead, and `matches` says
+ * so: that line must not be coloured as if it were the change.
+ */
+export function trendOf(
+  quote: Pick<Quote, "prev" | "spark">,
+  basis: "period" | "year",
+  period: TradingPeriod,
+): { values: number[]; matches: boolean } {
+  const weeks = WEEKS_IN[basis === "year" ? "year" : period];
+  if (quote.prev == null || weeks === 0) return { values: quote.spark, matches: false };
+  return { values: [quote.prev, ...quote.spark.slice(-weeks)], matches: true };
 }
 
 export interface PositionView {
@@ -148,6 +169,68 @@ export function pendingClose(orders: MarketOrderRow[], slot: number, side: Order
     .reduce((s, o) => s + (o.quantity != null ? Number(o.quantity) : Number(o.notional ?? 0) / last), 0);
 }
 
+export type OrderEntry =
+  | { kind: "order"; round: number; order: MarketOrderRow; fills: MarketFillRow[] }
+  /** a margin-call sale or a delisting payout: a fill with no order behind it */
+  | { kind: "forced"; round: number; fill: MarketFillRow };
+
+/**
+ * A student's orders as the screens list them: the open ones oldest first,
+ * then everything finished, newest round first (a round's forced fills come
+ * after its orders).
+ */
+export function orderEntries(
+  orders: MarketOrderRow[],
+  fills: MarketFillRow[],
+): { open: MarketOrderRow[]; done: OrderEntry[] } {
+  const at = (o: MarketOrderRow) => Date.parse(o.placed_at) || 0;
+  const open = orders.filter((o) => o.status === "open").sort((a, b) => at(a) - at(b));
+  const finished: OrderEntry[] = orders
+    .filter((o) => o.status !== "open")
+    .sort((a, b) => at(b) - at(a))
+    .map((order) => ({
+      kind: "order",
+      round: order.placed_round,
+      order,
+      fills: fills.filter((f) => f.order_id === order.id),
+    }));
+  const forced: OrderEntry[] = fills
+    .filter((f) => f.reason !== "order")
+    .map((fill) => ({ kind: "forced", round: fill.round_number, fill }));
+  // a stable sort, so each round keeps the order above
+  return { open, done: [...finished, ...forced].sort((a, b) => b.round - a.round) };
+}
+
+export interface PriceLevel {
+  price: number;
+  kind: "buy" | "sell" | "cost";
+  text: string;
+}
+
+/**
+ * The prices that matter on an instrument's chart: what the open position cost
+ * per share, and each open order's limit and stop.
+ */
+export function priceLevels(
+  position: Pick<PositionView, "averageCost"> | null | undefined,
+  orders: MarketOrderRow[],
+  slot: number,
+): PriceLevel[] {
+  const out: PriceLevel[] = [];
+  if (position && position.averageCost > 0) {
+    out.push({ price: position.averageCost, kind: "cost", text: "Avg cost" });
+  }
+  for (const o of orders) {
+    if (o.status !== "open" || o.slot !== slot) continue;
+    const kind = o.side === "buy" || o.side === "buy_to_cover" ? "buy" : "sell";
+    const verb = kind === "buy" ? "Buy" : "Sell";
+    // a triggered stop-limit rests as a limit order: its stop is spent
+    if (o.stop_price != null && !o.triggered) out.push({ price: Number(o.stop_price), kind, text: `${verb} stop` });
+    if (o.limit_price != null) out.push({ price: Number(o.limit_price), kind, text: `${verb} limit` });
+  }
+  return out;
+}
+
 /** The order sides a ticket offers for a position, in display order. */
 export function ticketSides(position: number, shortingEnabled: boolean): OrderSide[] {
   if (position > EPS) return ["buy", "sell"];
@@ -203,6 +286,33 @@ export function sliceAccountSeries(
   return series.slice(start - 1);
 }
 
+/** Where each round begins on the account chart, at most `max` of them. */
+export function roundTicks(
+  points: ValuePoint[],
+  max: number,
+  text: (round: number) => string,
+): { x: number; text: string }[] {
+  const starts = points.filter((p, k) => k > 0 && p.round !== points[k - 1].round);
+  const step = Math.max(1, Math.ceil(starts.length / Math.max(1, max)));
+  return starts.filter((_, k) => k % step === 0).map((p) => ({ x: p.i, text: text(p.round) }));
+}
+
+/** What the account made in its latest revealed round, or null before the first. */
+export function lastRoundChange(
+  rounds: Pick<MarketAccountRoundRow, "round_number" | "nlv_start" | "nlv_end">[],
+): { change: number; pct: number | null } | null {
+  if (rounds.length === 0) return null;
+  const last = rounds.reduce((a, b) => (b.round_number > a.round_number ? b : a));
+  const start = Number(last.nlv_start);
+  const change = Number(last.nlv_end) - start;
+  return { change, pct: start > 0 ? change / start : null };
+}
+
+/** A holding's signed share of the account; null when there is no account value to share. */
+export function accountShare(value: number, nlv: number): number | null {
+  return nlv > 0 ? value / nlv : null;
+}
+
 // ---- price history ------------------------------------------------------------------
 
 export type PriceRange = "1m" | "3m" | "1y" | "5y" | "all";
@@ -244,6 +354,30 @@ export function periodSlice(bars: DailyBar[], fromDay: number, toDay: number): D
   return bars.slice(Math.max(0, start - 1), end);
 }
 
+/** Whether these bars say more than their closes: the index fund's carry only a close. */
+export function hasCandles(bars: DailyBar[]): boolean {
+  return bars.some((b) => b[5] > b[6]);
+}
+
+/**
+ * Daily bars merged into at most `max` candles: the first open, the highest
+ * high, the lowest low and the last close, dated by the last day. Days are
+ * grouped back from the newest bar, so only the oldest candle can be short.
+ */
+export function candleBars(bars: DailyBar[], max: number): DailyBar[] {
+  if (max < 1 || bars.length <= max) return bars;
+  const size = Math.ceil(bars.length / max);
+  const out: DailyBar[] = [];
+  for (let end = bars.length; end > 0; end -= size) {
+    const group = bars.slice(Math.max(0, end - size), end);
+    const [day, y, m, d, , , , close] = group[group.length - 1];
+    const high = Math.max(...group.map((b) => b[5]));
+    const low = Math.min(...group.map((b) => b[6]));
+    out.push([day, y, m, d, group[0][4], high, low, close]);
+  }
+  return out.reverse();
+}
+
 /** At most `max` points, evenly spaced, always keeping the first and last. */
 export function downsample<T>(points: T[], max: number): T[] {
   if (points.length <= max || max < 3) return points;
@@ -254,6 +388,22 @@ export function downsample<T>(points: T[], max: number): T[] {
 }
 
 // ---- the market list --------------------------------------------------------------
+
+/**
+ * Listings matching what someone typed: tickers that start with it first, then
+ * any ticker, name or sector containing it. An empty search keeps every row.
+ */
+export function searchListings(rows: Listing[], query: string): Listing[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return rows;
+  const starts: Listing[] = [];
+  const contains: Listing[] = [];
+  for (const l of rows) {
+    if (l.ticker.toLowerCase().startsWith(q)) starts.push(l);
+    else if ([l.ticker, l.name, l.sector].some((t) => t.toLowerCase().includes(q))) contains.push(l);
+  }
+  return [...starts, ...contains];
+}
 
 export type MarketSort = "name" | "gainers" | "losers";
 

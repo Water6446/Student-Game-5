@@ -1,6 +1,6 @@
-import { PageSkeleton } from "@/components/ui";
+import { DeskSkeleton } from "@/components/markets/DeskStates";
 
 /** The projector's own placeholder, matching the page's. */
 export default function Loading() {
-  return <PageSkeleton label="Loading projector view" width="max-w-6xl" />;
+  return <DeskSkeleton label="Loading projector view" layout="present" />;
 }

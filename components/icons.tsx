@@ -224,6 +224,14 @@ export function ChevronDown(props: IconProps) {
   );
 }
 
+export function ChevronRight(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="m9 6 6 6-6 6" />
+    </Base>
+  );
+}
+
 export function ArrowLeft(props: IconProps) {
   return (
     <Base {...props}>
@@ -491,6 +499,51 @@ export function GoogleMark(props: SVGProps<SVGSVGElement>) {
         d="M24 9.5c4.1 0 6.9 1.8 8.5 3.3l6.2-6C34.9 3.2 30 1 24 1 15.3 1 7.8 6 4.2 13.9l7.2 5.6C13.3 14.2 18.2 9.5 24 9.5Z"
       />
     </svg>
+  );
+}
+
+export function Sun(props: IconProps) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4" />
+    </Base>
+  );
+}
+
+export function Moon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z" />
+    </Base>
+  );
+}
+
+export function Candlestick(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M8 3v4M8 15v5M16 4v3M16 17v4" />
+      <rect x="5.5" y="7" width="5" height="8" rx="1" />
+      <rect x="13.5" y="7" width="5" height="10" rx="1" />
+    </Base>
+  );
+}
+
+/** A filled triangle beside a figure that rose. Solid, so it reads at 8px. */
+export function CaretUp(props: IconProps) {
+  return (
+    <Base {...props} fill="currentColor" strokeWidth={1}>
+      <path d="M12 5.5 21 18.5H3Z" />
+    </Base>
+  );
+}
+
+/** A filled triangle beside a figure that fell. */
+export function CaretDown(props: IconProps) {
+  return (
+    <Base {...props} fill="currentColor" strokeWidth={1}>
+      <path d="M12 18.5 3 5.5h18Z" />
+    </Base>
   );
 }
 

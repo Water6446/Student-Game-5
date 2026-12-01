@@ -1,5 +1,5 @@
-import { PageSkeleton } from "@/components/ui";
+import { DeskSkeleton } from "@/components/markets/DeskStates";
 
 export default function Loading() {
-  return <PageSkeleton label="Loading session" width="max-w-5xl" />;
+  return <DeskSkeleton label="Loading session" layout="host" />;
 }

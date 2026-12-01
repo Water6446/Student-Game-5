@@ -510,6 +510,7 @@ export function InfoTip({
             <div
               ref={tipRef}
               id={id}
+              data-ui="tip"
               role="tooltip"
               style={{ top: pos?.top ?? 0, left: pos?.left ?? 0, visibility: pos ? "visible" : "hidden" }}
               onPointerEnter={(e) => {

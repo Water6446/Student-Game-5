@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Banner, Button } from "@/components/ui";
-import { FileText } from "@/components/icons";
+import { AppBar } from "@/components/markets/AppBar";
+import { Btn, Notice, Pane } from "@/components/markets/ui";
 import { CONSENT_IS_PLACEHOLDER, CONSENT_TEXT } from "@/lib/research/consent";
 
 /**
@@ -34,50 +34,44 @@ export function ConsentScreen({
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-8">
-      <section
-        aria-labelledby="consent-title"
-        className="rounded-2xl border-2 border-ink bg-surface p-6 shadow-lift"
-      >
-        <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl border-2 border-ink bg-play-soft text-xl text-ink">
-          <FileText aria-hidden="true" />
-        </span>
-        <h1
-          id="consent-title"
-          className="mt-4 font-display text-2xl font-black uppercase leading-tight tracking-tight text-ink"
-        >
-          {CONSENT_TEXT.title}
-        </h1>
-        <div className="mt-3 space-y-3 text-base text-ink-muted">
-          {CONSENT_TEXT.paragraphs.map((p) => (
-            <p key={p}>{p}</p>
-          ))}
-          <p className="text-sm">{CONSENT_TEXT.contact}</p>
-        </div>
-        {CONSENT_IS_PLACEHOLDER ? (
-          <p className="mt-4 rounded-lg border-2 border-dashed border-ink/30 px-3 py-2 font-mono text-xs text-ink-subtle">
-            Draft wording, pending the study&apos;s approval.
-          </p>
-        ) : null}
-        {error ? (
-          <div className="mt-4">
-            <Banner kind="error">{error}</Banner>
+    <div className="flex min-h-dvh flex-col">
+      <AppBar />
+      <main className="flex flex-1 items-start justify-center px-4 py-6 sm:py-12 lg:items-center">
+        <Pane className="w-full max-w-xl p-5 sm:p-8">
+          <h1 className="text-xl text-ink sm:text-2xl">{CONSENT_TEXT.title}</h1>
+          <div className="mt-4 space-y-3 text-base leading-7 text-ink">
+            {CONSENT_TEXT.paragraphs.map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+            <p className="text-sm text-ink-muted">{CONSENT_TEXT.contact}</p>
           </div>
-        ) : null}
-        <div className="mt-6 grid gap-3">
-          <Button variant="secondary" className="w-full" disabled={busy != null} onClick={() => answer(true)}>
-            {busy === true ? "Saving…" : CONSENT_TEXT.agree}
-          </Button>
-          <Button variant="secondary" className="w-full" disabled={busy != null} onClick={() => answer(false)}>
-            {busy === false ? "Saving…" : CONSENT_TEXT.decline}
-          </Button>
-          {changing && onCancel ? (
-            <Button variant="ghost" className="w-full" disabled={busy != null} onClick={onCancel}>
-              Keep my answer
-            </Button>
+          {CONSENT_IS_PLACEHOLDER ? (
+            <p className="mt-4 text-[13px] text-ink-subtle">Draft wording, pending the study&apos;s approval.</p>
           ) : null}
-        </div>
-      </section>
-    </main>
+          {error ? (
+            <Notice tone="error" className="mt-4">
+              {error}
+            </Notice>
+          ) : null}
+          {/* Two equal choices: the same button, the same size, side by side.
+              Neither may ever become the primary one. */}
+          <div className="mt-6 grid gap-3 sm:grid-cols-2">
+            <Btn variant="outline" size="lg" disabled={busy != null} onClick={() => answer(true)}>
+              {busy === true ? "Saving…" : CONSENT_TEXT.agree}
+            </Btn>
+            <Btn variant="outline" size="lg" disabled={busy != null} onClick={() => answer(false)}>
+              {busy === false ? "Saving…" : CONSENT_TEXT.decline}
+            </Btn>
+          </div>
+          {changing && onCancel ? (
+            <div className="mt-2 flex justify-center">
+              <Btn variant="ghost" disabled={busy != null} onClick={onCancel}>
+                Keep my answer
+              </Btn>
+            </div>
+          ) : null}
+        </Pane>
+      </main>
+    </div>
   );
 }

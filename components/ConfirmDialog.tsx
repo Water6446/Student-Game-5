@@ -114,6 +114,7 @@ function Dialog({ opts, onClose }: { opts: ConfirmOptions; onClose: (ok: boolean
     >
       <div
         ref={panelRef}
+        data-ui="dialog"
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}

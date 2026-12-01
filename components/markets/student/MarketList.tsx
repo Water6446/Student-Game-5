@@ -1,22 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Card, PRESSABLE, SectionTitle, Segmented, SkeletonCards } from "@/components/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "@/components/clsx";
-import { ChartLine, Hourglass, Lightning, TrendDown, TrendUp, Users } from "@/components/icons";
+import { Hourglass, Search } from "@/components/icons";
 import { useToast } from "@/components/Toast";
-import { ChangeChip, TickerBadge } from "@/components/markets/parts";
 import { Sparkline } from "@/components/markets/Sparkline";
+import { Btn, Change, DeskInput, Options, Skel, Switcher } from "@/components/markets/ui";
 import { useCountdown } from "@/components/markets/use-countdown";
-import { centsText, priceText } from "@/lib/markets/format";
-
-const wholeDollars = (n: number) => "$" + n.toLocaleString("en-US");
 import { formatGameDate, periodNoun } from "@/lib/markets/clock";
+import { centsText, priceText } from "@/lib/markets/format";
 import { checkOrder, marginParams } from "@/lib/markets/trading/orders";
-import { decisionContext, quickBuyAmounts } from "@/lib/markets/trading/context";
-import { moversOf, sortListings, type Listing, type MarketSort } from "@/lib/markets/trading/view";
+import { decisionContext, quickBuyAmounts, type ScreenLayout } from "@/lib/markets/trading/context";
+import {
+  moversOf,
+  searchListings,
+  sortListings,
+  trendOf,
+  type Listing,
+  type MarketSort,
+} from "@/lib/markets/trading/view";
 import { cooldownEndsAt } from "@/lib/research/friction";
 import type { TradingActions, TradingModel } from "./model";
+import { capitalize, newOrderRef } from "./shared";
 
 const SORTS: readonly { value: MarketSort; label: string }[] = [
   { value: "name", label: "A–Z" },
@@ -24,157 +29,276 @@ const SORTS: readonly { value: MarketSort; label: string }[] = [
   { value: "losers", label: "Losers" },
 ];
 
+const wholeDollars = (n: number) => "$" + n.toLocaleString("en-US");
+
 /**
- * Every company and the index fund at the last close: price, change, a year's
- * sparkline. The biggest movers sit on top when the friction profile shows
- * them; what the class is buying shows only where that knob is on. With the
+ * Every company and the index fund at the last close: a year's line, the price
+ * and the change, with a search box and a sort. On a phone it is the Market
+ * tab; on the desk it is the pane beside the chart, its controls pinned and
+ * the rows scrolling, and "/" jumps to the search box. The biggest movers and
+ * what the class is buying show only where their knobs are on. With the
  * one_tap_buy knob every row gets a Buy button that places a market order for
  * the chosen amount straight away, with no ticket (the low friction profile).
  */
 export function MarketList({
   model,
   actions,
+  layout,
+  selected = null,
   onOpenStock,
 }: {
   model: TradingModel;
   actions: TradingActions;
-  onOpenStock: (slot: number) => void;
+  layout: ScreenLayout;
+  /** the instrument open beside the list (desk) */
+  selected?: number | null;
+  onOpenStock: (slot: number, from: "market" | "search") => void;
 }) {
+  const desk = layout === "desk";
   const [sort, setSort] = useState<MarketSort>("name");
-  const quick = useQuickBuy(model, actions);
-  const noun = periodNoun(model.cfg.period).toLowerCase();
+  const [query, setQuery] = useState("");
+  const quick = useQuickBuy(model, actions, layout);
+  const over =
+    model.changeBasis === "year" ? "Past year" : `Last ${periodNoun(model.cfg.period).toLowerCase()}`;
+  const searching = query.trim() !== "";
+
   const index = model.listings.find((l) => l.kind === "index_fund") ?? null;
   const equities = useMemo(
     () => sortListings(model.listings.filter((l) => l.kind === "equity"), sort),
     [model.listings, sort],
   );
+  const found = useMemo(
+    () => searchListings(index ? [index, ...equities] : equities, query),
+    [index, equities, query],
+  );
   const movers = useMemo(() => moversOf(model.listings), [model.listings]);
   const bySlot = new Map(model.listings.map((l) => [l.slot, l]));
-  const basis = model.changeBasis === "year" ? "over the past year" : `over the last ${noun}`;
+  const from = searching ? "search" : "market";
 
-  if (!model.ready) return <SkeletonCards label="Loading the market" />;
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!desk) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      input.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [desk]);
+
+  const row = (l: Listing) => (
+    <li key={l.slot}>
+      <ListingRow
+        l={l}
+        trend={l.quote ? trendOf(l.quote, model.changeBasis, model.cfg.period) : null}
+        over={over}
+        desk={desk}
+        selected={l.slot === selected}
+        quick={quick.on ? quick : null}
+        onOpen={() => onOpenStock(l.slot, from)}
+      />
+    </li>
+  );
 
   return (
-    <>
-      <div>
-        <h1 className="font-display text-3xl font-black uppercase tracking-tight text-ink">The market</h1>
-        <p className="mt-1 text-sm text-ink-muted">
-          {model.asOf ? `Closing prices, ${formatGameDate(model.asOf)}` : "Closing prices"} · change {basis}
-        </p>
+    <div className={clsx(desk ? "flex min-h-0 flex-1 flex-col" : "pt-4")}>
+      <div className={clsx("px-4", desk ? "pb-2 pt-3" : "pb-3")}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          {desk ? (
+            <h2 className="text-sm text-ink">Market</h2>
+          ) : (
+            <h1 className="text-2xl text-ink">Market</h1>
+          )}
+          <span className="num text-xs text-ink-subtle">
+            {model.asOf ? `Close, ${formatGameDate(model.asOf)}` : "Closing prices"}
+          </span>
+        </div>
+        <DeskInput
+          ref={input}
+          type="search"
+          icon={<Search aria-hidden="true" />}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && searching && found.length > 0) onOpenStock(found[0].slot, "search");
+            if (e.key === "Escape") {
+              if (query) setQuery("");
+              else e.currentTarget.blur();
+            }
+          }}
+          placeholder="Find a stock"
+          aria-label="Find a stock by ticker, name or sector"
+          aria-keyshortcuts={desk ? "/" : undefined}
+          suffix={desk && !searching ? "/" : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          wrapperClassName="mt-2"
+          className="[&::-webkit-search-cancel-button]:appearance-none"
+        />
+        {quick.on ? <QuickBuyBar quick={quick} /> : null}
+        <div className="-mx-1 mt-1.5 flex items-center justify-between gap-2">
+          <Options label="Sort companies" value={sort} onChange={setSort} options={SORTS} />
+          <span className="pr-1 text-right text-xs text-ink-subtle">
+            {over}
+          </span>
+        </div>
       </div>
 
-      {quick.on ? <QuickBuyBar quick={quick} /> : null}
-
-      {index ? (
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => onOpenStock(index.slot)}
-            className={clsx("block w-full rounded-2xl border-2 border-ink bg-play-soft p-4 text-left shadow-card", PRESSABLE)}
-          >
-            <span className={clsx("flex items-center gap-2.5", quick.on && "pr-20")}>
-              <TickerBadge ticker={index.ticker} kind="index_fund" />
-              <span className="min-w-0">
-                <span className="block font-display text-sm font-extrabold uppercase leading-tight tracking-tight text-ink">
-                  {index.name}
-                </span>
-                <span className="block text-xs text-ink-muted">The whole market in one fund</span>
-              </span>
-            </span>
-            <span className="mt-3 flex items-center gap-3">
-              <Sparkline values={index.quote?.spark ?? []} className="h-10 w-auto flex-1" />
-              <span className="flex shrink-0 flex-col items-end gap-1">
-                <span className="font-mono text-base font-bold text-ink">{priceText(index.quote?.last)}</span>
-                <ChangeChip value={index.quote?.change} size="sm" />
-              </span>
-            </span>
-          </button>
-          {quick.on && !index.quote?.delisted ? (
-            <span className="absolute right-4 top-4">
-              <QuickBuyButton quick={quick} l={index} />
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
-      {model.knobs.show_movers && (movers.up.length > 0 || movers.down.length > 0) ? (
-        <Card>
-          <SectionTitle icon={<ChartLine />}>Biggest moves</SectionTitle>
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <MoverColumn icon={<TrendUp />} title="Up" rows={movers.up} onOpen={onOpenStock} />
-            <MoverColumn icon={<TrendDown />} title="Down" rows={movers.down} onOpen={onOpenStock} />
+      <div className={clsx("border-t-hair border-line", desk && "pane-scroll min-h-0 flex-1")}>
+        {!model.ready ? (
+          <div role="status" aria-label="Loading the market" className="space-y-2 p-4">
+            {Array.from({ length: 8 }, (_, i) => (
+              <Skel key={i} className="h-10 w-full" />
+            ))}
           </div>
-        </Card>
-      ) : null}
+        ) : searching ? (
+          found.length > 0 ? (
+            <ul className="divide-y-hair divide-line">{found.map(row)}</ul>
+          ) : (
+            <p className="px-4 py-6 text-center text-sm text-ink-muted">No stock matches “{query.trim()}”.</p>
+          )
+        ) : (
+          <>
+            {index ? <ul className="border-b-hair border-line">{row(index)}</ul> : null}
 
-      {model.knobs.show_class_popular && model.phase === "open" && model.activity?.most_bought.length ? (
-        <Card>
-          <SectionTitle icon={<Users />}>Your class is buying</SectionTitle>
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {model.activity.most_bought.map((m) => {
-              const l = bySlot.get(m.slot);
-              if (!l) return null;
-              return (
-                <li key={m.slot}>
-                  <button
-                    type="button"
-                    onClick={() => onOpenStock(m.slot)}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border-2 border-ink bg-surface px-3 text-sm font-bold text-ink shadow-card transition hover:bg-paper-2"
-                  >
-                    {l.ticker}
-                    <span className="font-mono text-xs text-ink-muted">{m.players}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-      ) : null}
+            {model.knobs.show_movers && (movers.up.length > 0 || movers.down.length > 0) ? (
+              <section className="border-b-hair border-line px-4 py-3">
+                <h3 className="text-xs text-ink-muted">Biggest moves</h3>
+                <div className="-mx-2 mt-1 grid grid-cols-2 gap-x-1">
+                  <MoverColumn title="Up" rows={movers.up} onOpen={(slot) => onOpenStock(slot, "market")} />
+                  <MoverColumn title="Down" rows={movers.down} onOpen={(slot) => onOpenStock(slot, "market")} />
+                </div>
+              </section>
+            ) : null}
 
-      <div className="rounded-2xl border-2 border-ink bg-surface pb-1 shadow-card">
-        <div className="px-5 pt-5">
-          <h2 className="font-display text-lg font-extrabold uppercase tracking-tight text-ink sm:text-xl">Companies</h2>
-          <Segmented label="Sort companies" size="sm" className="mt-3 w-full" options={SORTS} value={sort} onChange={setSort} />
-        </div>
-        <ul className="mt-3 divide-y divide-ink/10">
-          {equities.map((l) => (
-            <li key={l.slot}>
-              <ListingRow l={l} onOpen={() => onOpenStock(l.slot)} quick={quick.on ? quick : null} />
-            </li>
-          ))}
-        </ul>
+            {model.knobs.show_class_popular && model.phase === "open" && model.activity?.most_bought.length ? (
+              <section className="border-b-hair border-line px-4 py-3">
+                <h3 className="text-xs text-ink-muted">Your class is buying</h3>
+                <ul className="mt-2 flex flex-wrap gap-1.5">
+                  {model.activity.most_bought.map((m) => {
+                    const l = bySlot.get(m.slot);
+                    return l ? (
+                      <li key={m.slot}>
+                        <Btn variant="quiet" size="sm" onClick={() => onOpenStock(m.slot, "market")}>
+                          {l.ticker}
+                          <span className="num font-medium text-ink-muted">
+                            {m.players}
+                            <span className="sr-only"> students</span>
+                          </span>
+                        </Btn>
+                      </li>
+                    ) : null;
+                  })}
+                </ul>
+              </section>
+            ) : null}
+
+            <ul className="divide-y-hair divide-line">{equities.map(row)}</ul>
+          </>
+        )}
       </div>
-    </>
+    </div>
   );
 }
 
-function ListingRow({ l, onOpen, quick }: { l: Listing; onOpen: () => void; quick: QuickBuy | null }) {
-  const gone = l.quote?.delisted;
-  const row = (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="flex min-h-[64px] w-full min-w-0 flex-1 items-center gap-2.5 px-4 py-2.5 text-left transition hover:bg-brand-soft/60"
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block font-mono text-sm font-extrabold tracking-wide text-ink">{l.ticker}</span>
-        <span className="block truncate text-xs text-ink-muted">{gone ? "No longer trades" : l.name}</span>
-      </span>
-      {gone ? null : <Sparkline values={l.quote?.spark ?? []} className="w-14" />}
-      <span className="flex w-[5.25rem] shrink-0 flex-col items-end gap-1">
-        <span className="font-mono text-sm font-bold text-ink">{priceText(l.quote?.last)}</span>
-        {gone ? null : <ChangeChip value={l.quote?.change} size="sm" />}
-      </span>
-    </button>
-  );
-  if (!quick || gone) return row;
-  // the Buy button sits beside the row's button, never inside it
+function ListingRow({
+  l,
+  trend,
+  over,
+  desk,
+  selected,
+  quick,
+  onOpen,
+}: {
+  l: Listing;
+  trend: ReturnType<typeof trendOf> | null;
+  /** what the change (and a matching line) covers */
+  over: string;
+  desk: boolean;
+  selected: boolean;
+  quick: QuickBuy | null;
+  onOpen: () => void;
+}) {
+  const gone = l.quote?.delisted ?? false;
+  const buyable = quick != null && !gone;
   return (
-    <div className="flex items-center">
-      {row}
-      <span className="shrink-0 pr-4">
-        <QuickBuyButton quick={quick} l={l} />
-      </span>
+    // the Buy button sits beside the row's button, never inside it
+    <div
+      className={clsx(
+        "flex items-center transition-colors",
+        selected ? "bg-play-soft shadow-[inset_3px_0_0_rgb(var(--play))]" : "hover:bg-paper-2",
+      )}
+    >
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-current={selected ? "true" : undefined}
+        className={clsx(
+          "focus-inset flex w-full min-w-0 flex-1 items-center gap-3 py-2 pl-4 text-left",
+          buyable ? "pr-2" : "pr-4",
+          desk ? "min-h-[48px]" : "min-h-[60px]",
+        )}
+      >
+        <span className="min-w-0 flex-1">
+          <span className={clsx("block font-semibold leading-5 text-ink", desk ? "text-[13px]" : "text-[15px]")}>
+            {l.ticker}
+          </span>
+          <span className={clsx("block truncate text-ink-muted", desk ? "text-xs" : "text-[13px]")}>
+            {gone ? "No longer trades" : l.name}
+          </span>
+        </span>
+        {gone ? null : (
+          <Sparkline
+            values={trend?.values ?? []}
+            plain={!trend?.matches}
+            label={trend?.matches ? over : "Past year"}
+            className={clsx(desk ? "!h-6 !w-14" : "w-16 sm:w-28", buyable && desk && "hidden 2xl:block")}
+          />
+        )}
+        <span className={clsx("flex shrink-0 flex-col items-end", desk ? "min-w-[4.25rem]" : "min-w-[5rem]")}>
+          <span className={clsx("num font-semibold leading-5 text-ink", desk ? "text-[13px]" : "text-[15px]")}>
+            {priceText(l.quote?.last)}
+          </span>
+          {gone ? null : (
+            <Change value={l.quote?.change} className={clsx("font-medium", desk ? "text-xs" : "text-[13px]")} />
+          )}
+        </span>
+      </button>
+      {buyable ? (
+        <span className="shrink-0 pr-3">
+          <QuickBuyButton quick={quick} l={l} />
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function MoverColumn({ title, rows, onOpen }: { title: string; rows: Listing[]; onOpen: (slot: number) => void }) {
+  return (
+    <div className="min-w-0">
+      <h4 className="sr-only">{title}</h4>
+      {rows.length === 0 ? (
+        <p className="px-2 py-1 text-xs text-ink-subtle">None {title.toLowerCase()}</p>
+      ) : (
+        <ul>
+          {rows.map((l) => (
+            <li key={l.slot}>
+              <button
+                type="button"
+                onClick={() => onOpen(l.slot)}
+                className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[13px] transition-colors hover:bg-paper-2 lg:min-h-[28px] lg:text-xs"
+              >
+                <span className="font-semibold text-ink">{l.ticker}</span>
+                <Change value={l.quote?.change} className="font-medium" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -191,20 +315,12 @@ interface QuickBuy {
   buy: (l: Listing) => Promise<void>;
 }
 
-function newRef(): string {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-const capitalize = (s: string) => (s.length > 0 ? s[0].toUpperCase() + s.slice(1) : s);
-
 /**
  * A market buy for a preset dollar amount, checked by the same place_order
  * mirror as the ticket and carrying the same decision context (from:
  * "quick_buy"). The cooldown still applies: the server enforces it.
  */
-function useQuickBuy(model: TradingModel, actions: TradingActions): QuickBuy {
+function useQuickBuy(model: TradingModel, actions: TradingActions, layout: ScreenLayout): QuickBuy {
   const { cfg, knobs, account } = model;
   const toast = useToast();
   const amounts = useMemo(() => quickBuyAmounts(cfg.starting_wealth), [cfg.starting_wealth]);
@@ -258,10 +374,11 @@ function useQuickBuy(model: TradingModel, actions: TradingActions): QuickBuy {
         limit_price: null,
         stop_price: null,
         tif: "round",
-        client_ref: newRef(),
+        client_ref: newOrderRef(),
       },
       decisionContext({
         from: "quick_buy",
+        layout,
         ticketMs: null,
         reviewMs: null,
         chips: [],
@@ -297,21 +414,17 @@ function useQuickBuy(model: TradingModel, actions: TradingActions): QuickBuy {
 
 function QuickBuyBar({ quick }: { quick: QuickBuy }) {
   return (
-    <div className="rounded-2xl border-2 border-ink bg-brand-soft px-4 py-3 shadow-card">
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex items-center gap-1.5 font-display text-sm font-extrabold uppercase tracking-tight text-ink">
-          <Lightning aria-hidden="true" /> One-tap Buy
-        </span>
+    <div className="mt-2">
+      <div className="mb-1 flex items-center justify-between gap-3 text-xs text-ink-muted">
+        <span>One-tap Buy amount</span>
         {quick.coolSecs > 0 ? (
-          <span className="flex items-center gap-1 font-mono text-xs font-bold text-ink-muted">
+          <span className="num inline-flex items-center gap-1 font-medium text-ink">
             <Hourglass aria-hidden="true" /> {quick.coolSecs} s
           </span>
         ) : null}
       </div>
-      <Segmented
+      <Switcher
         label="One-tap Buy amount"
-        size="sm"
-        className="mt-2 w-full"
         value={String(quick.amount)}
         onChange={(v) => quick.setAmount(Number(v))}
         options={quick.amounts.map((a) => ({ value: String(a), label: wholeDollars(a) }))}
@@ -321,57 +434,16 @@ function QuickBuyBar({ quick }: { quick: QuickBuy }) {
 }
 
 function QuickBuyButton({ quick, l }: { quick: QuickBuy; l: Listing }) {
-  const busy = quick.busy === l.slot;
   return (
-    <button
-      type="button"
+    <Btn
+      variant="buy"
+      size="sm"
+      className="min-w-[3.5rem]"
       onClick={() => void quick.buy(l)}
       disabled={quick.busy != null}
       aria-label={`Buy ${centsText(quick.amount)} of ${l.ticker}`}
-      className={clsx(
-        "inline-flex min-h-[44px] min-w-[4.25rem] items-center justify-center rounded-xl border-2 border-ink bg-brand px-3 font-display text-sm font-extrabold uppercase text-ink shadow-card disabled:opacity-60",
-        PRESSABLE,
-      )}
     >
-      {busy ? "…" : "Buy"}
-    </button>
-  );
-}
-
-function MoverColumn({
-  icon,
-  title,
-  rows,
-  onOpen,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  rows: Listing[];
-  onOpen: (slot: number) => void;
-}) {
-  return (
-    <div className="min-w-0">
-      <div className="mb-2 flex items-center gap-1 font-display text-xs font-extrabold uppercase tracking-wide text-ink-muted">
-        {icon} {title}
-      </div>
-      {rows.length === 0 ? (
-        <p className="text-xs text-ink-subtle">None</p>
-      ) : (
-        <ul className="space-y-2">
-          {rows.map((l) => (
-            <li key={l.slot}>
-              <button
-                type="button"
-                onClick={() => onOpen(l.slot)}
-                className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border-2 border-ink bg-paper-2 px-2.5 text-left transition hover:bg-brand-soft"
-              >
-                <span className="font-mono text-xs font-extrabold text-ink">{l.ticker}</span>
-                <ChangeChip value={l.quote?.change} size="sm" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+      {quick.busy === l.slot ? "…" : "Buy"}
+    </Btn>
   );
 }

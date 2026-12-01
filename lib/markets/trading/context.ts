@@ -6,9 +6,19 @@
 // It never names the friction arm: the student's screens do not know it, and
 // the server already holds it (player_conditions).
 
+/**
+ * Which screens the student was using. They differ in what is on screen at
+ * once and in how many steps an order takes, so the log has to say.
+ *   phone  one screen at a time; the ticket is a sheet that Buy or Sell opens
+ *   desk   the workspace (1024px and up); the ticket is always on screen
+ */
+export type ScreenLayout = "phone" | "desk";
+
 export interface DecisionInput {
   /** where the order started: the stock page, a position, the market list, a one-tap Buy */
   from: string;
+  layout: ScreenLayout;
+  /** from opening the ticket (on the desk: first using it) to Place */
   ticketMs: number | null;
   reviewMs: number | null;
   /** the amount buttons pressed, most recent last */
@@ -41,6 +51,7 @@ const cents = (x: number) => Math.round(x * 100) / 100;
 export function decisionContext(d: DecisionInput): Record<string, unknown> {
   return {
     from: d.from,
+    layout: d.layout,
     ticket_ms: d.ticketMs,
     review_ms: d.reviewMs,
     chips: d.chips.slice(-5),

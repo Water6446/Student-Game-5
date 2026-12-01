@@ -4,11 +4,14 @@ import {
   formatGameDate,
   formatGameMonth,
   gameLabel,
+  periodCode,
   periodRange,
   periodSpan,
   roundLabel,
   secondsLeft,
+  timeTicks,
   windowLength,
+  type GameLabel,
 } from "./clock";
 import { toDayKey } from "./data/normalize";
 
@@ -57,6 +60,8 @@ describe("formatting", () => {
     expect(formatGameMonth(1, 10)).toBe("Year 1 · Oct");
     expect(roundLabel("quarter", 7, 25)).toBe("Quarter 7 of 25");
     expect(roundLabel("year", 3, 25)).toBe("Year 3 of 25");
+    expect(periodCode("quarter", 4)).toBe("Q4");
+    expect(periodCode("week", 11)).toBe("W11");
   });
 
   it("states the window length", () => {
@@ -75,6 +80,45 @@ describe("formatting", () => {
     expect(secondsLeft(null, now)).toBeNull();
     expect(formatCountdown(65)).toBe("1:05");
     expect(formatCountdown(9)).toBe("0:09");
+  });
+});
+
+describe("timeTicks", () => {
+  const days = (from: string, to: string): GameLabel[] => {
+    const out: GameLabel[] = [];
+    for (let d = toDayKey(from); d <= toDayKey(to); d++) out.push(gameLabel(1990, d));
+    return out;
+  };
+
+  it("marks single days over a short span", () => {
+    const ticks = timeTicks(days("1990-03-01", "1990-03-31"), 5);
+    expect(ticks.map((t) => t.text)).toEqual(["Mar 7", "Mar 13", "Mar 19", "Mar 25", "Mar 31"]);
+  });
+
+  it("marks months over a year, with January as its year", () => {
+    const ticks = timeTicks(days("1990-04-01", "1991-03-31"), 6);
+    expect(ticks.map((t) => t.text)).toEqual(["May", "Jul", "Sep", "Nov", "Year 2", "Mar"]);
+    expect(ticks[4].x).toBe(365);
+  });
+
+  it("marks years over a long span, across the missing Year 0", () => {
+    expect(timeTicks(days("1987-06-01", "1992-02-01"), 6).map((t) => t.text)).toEqual([
+      "Year −2",
+      "Year −1",
+      "Year 1",
+      "Year 2",
+      "Year 3",
+    ]);
+    expect(timeTicks(days("1980-06-01", "1992-02-01"), 4).length).toBeLessThanOrEqual(4);
+  });
+
+  it("never returns more than it was asked for, and nothing for one day", () => {
+    for (const to of ["1990-02-20", "1990-06-30", "1991-12-31", "1992-03-01", "1996-01-01"]) {
+      for (const max of [1, 2, 3, 6]) {
+        expect(timeTicks(days("1990-01-01", to), max).length).toBeLessThanOrEqual(max);
+      }
+    }
+    expect(timeTicks(days("1990-01-01", "1990-01-01"))).toEqual([]);
   });
 });
 

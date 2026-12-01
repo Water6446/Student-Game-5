@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { tradingPhase } from "./phase";
+import { tradingPhase, upcomingRound } from "./phase";
+
+describe("upcomingRound", () => {
+  it("is the round still to be played", () => {
+    expect(upcomingRound("lobby", 0, 8)).toBe(1);
+    expect(upcomingRound("open", 3, 8)).toBe(3);
+    expect(upcomingRound("closed", 3, 8)).toBe(3);
+    expect(upcomingRound("loading", 4, 8)).toBe(4);
+    expect(upcomingRound("revealed", 3, 8)).toBe(4);
+  });
+
+  it("is nothing after the last round", () => {
+    expect(upcomingRound("revealed", 8, 8)).toBeNull();
+    expect(upcomingRound("finished", 8, 8)).toBeNull();
+  });
+});
 
 describe("tradingPhase", () => {
   it("follows the session first", () => {

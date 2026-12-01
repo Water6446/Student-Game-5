@@ -1,5 +1,5 @@
 // A paper trading session's options in plain words, for the setup form's
-// "Standard setup" box and the host's settings panel. Pure.
+// "Your game" summary and the host's settings panel. Pure.
 
 import { money } from "../../game/format";
 import {

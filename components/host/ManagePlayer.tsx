@@ -155,6 +155,7 @@ function ManagePlayerDialog({
     >
       <div
         ref={panelRef}
+        data-ui="dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

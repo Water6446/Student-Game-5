@@ -62,6 +62,22 @@ export function compactMoney(v: number): string {
   return `${sign}$${Number(n.toPrecision(3))}`;
 }
 
+/**
+ * The labels for a money axis running from lo to hi: whole dollars, or cents
+ * (then four places) once the range is too narrow for whole dollars to differ.
+ */
+export function axisMoney(lo: number, hi: number): (v: number) => string {
+  const span = Math.abs(hi - lo);
+  const digits = span < 0.2 ? 4 : span < 20 ? 2 : 0;
+  return (v) => {
+    const text = `$${Math.abs(v).toLocaleString("en-US", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    })}`;
+    return v < 0 ? `${MINUS}${text}` : text;
+  };
+}
+
 export const SIDE_TEXT: Record<OrderSide, string> = {
   buy: "Buy",
   sell: "Sell",

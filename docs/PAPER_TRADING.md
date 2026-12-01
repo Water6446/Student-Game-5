@@ -71,7 +71,7 @@ choices that block them.
 | Bots | **None in v1.** Do not build auto-trader bots. Do not preclude adding them later as player rows (the existing benchmark-bot pattern). |
 | News | Market-level headlines per period, written from real history with no names, dates or era giveaways. Curated data file (section 5.6). |
 | Scoring | Leaderboard ranks by **account value** (net liquidation value). Show Sharpe ratio and max drawdown beside it. |
-| Design | **Academy Arcade**, the existing site design (`DESIGN.md`). Take the *layout and interaction patterns* from Robinhood and Fidelity, not their colors or dark mode. |
+| Design | **Changed after launch:** the trading screens look like a brokerage app, with their own theme (light, optional dark) and a full desktop layout: `DESIGN.md` §12. Brokerage conventions only, never a broker's branding. The rest of the site, the `/markets` hub included, stays Academy Arcade. |
 | Section | A new section of the site, separate from the current games in navigation and URLs, reachable from the existing hub (section 3). |
 
 ---
@@ -296,6 +296,9 @@ previews, documented in a new "Paper trading" section of `MECHANICS.md`.
 ---
 
 ## 7. Screens
+
+> **Superseded:** this section's look and layout were replaced by the trading
+> desk, `DESIGN.md` §12. What each screen must show and do still holds.
 
 Design system: Academy Arcade, exactly as `DESIGN.md` specifies (tokens,
 fonts, `components/ui.tsx` primitives, `icons.tsx`, motion rules, the

@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Banner, Button } from "@/components/ui";
-import { Download, FileText } from "@/components/icons";
+import { Download } from "@/components/icons";
+import { Btn, Notice } from "@/components/markets/ui";
 import { downloadFile } from "@/components/download-file";
 import {
   accountRoundsCsv,
@@ -108,28 +108,25 @@ export function ResearchExport({
 
   return (
     <div className="space-y-3">
-      <p className="flex items-start gap-2 text-sm text-ink-muted">
-        <FileText className="mt-0.5 shrink-0" aria-hidden="true" />
-        <span>
-          {researchMode
-            ? "Only students who agreed are included, under codes instead of names."
-            : "Every student is included, under codes instead of names."}
-          {included != null && total != null ? ` ${included} of ${total} students.` : ""}
-        </span>
+      <p className="text-[13px] leading-5 text-ink-muted">
+        {researchMode
+          ? "Only students who agreed are included, under codes instead of names."
+          : "Every student is included, under codes instead of names."}
+        {included != null && total != null ? ` ${included} of ${total} students.` : ""}
       </p>
-      {error ? <Banner kind="error">{error}</Banner> : null}
-      <div className="grid gap-2 sm:grid-cols-2">
+      {error ? <Notice tone="error">{error}</Notice> : null}
+      <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))]">
         {PARTS.map(({ part, label }) => (
-          <Button
+          <Btn
             key={part}
-            variant="secondary"
+            variant="outline"
             size="sm"
-            className="justify-start"
+            className="!justify-start whitespace-normal text-left"
             disabled={busy != null}
             onClick={() => void download(part)}
           >
-            <Download /> {busy === part ? "Preparing…" : label}
-          </Button>
+            <Download className="shrink-0" /> {busy === part ? "Preparing…" : label}
+          </Btn>
         ))}
       </div>
     </div>

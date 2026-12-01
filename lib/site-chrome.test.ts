@@ -14,13 +14,13 @@ describe("showsSiteHeader", () => {
     expect(showsSiteHeader("/host/abc/present")).toBe(false);
   });
 
-  it("hides it on the paper trading screens, not on the section's other pages", () => {
+  it("hides it on every paper trading screen, not on the section's hub", () => {
     expect(showsSiteHeader("/markets/trade/play/abc")).toBe(false);
     expect(showsSiteHeader("/markets/trade/host/abc")).toBe(false);
     expect(showsSiteHeader("/markets/trade/host/abc/present")).toBe(false);
     expect(showsSiteHeader("/markets/trade/preview")).toBe(false);
+    expect(showsSiteHeader("/markets/trade/new")).toBe(false);
     expect(showsSiteHeader("/markets")).toBe(true);
-    expect(showsSiteHeader("/markets/trade/new")).toBe(true);
   });
 
   it("treats a missing pathname as the homepage", () => {

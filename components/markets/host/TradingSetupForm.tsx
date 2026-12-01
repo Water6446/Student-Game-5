@@ -1,15 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { clsx } from "@/components/clsx";
 import type { FrictionProfile, TradingPeriod } from "@/lib/game/types";
-import {
-  PERIODS,
-  periodNoun,
-  periodPlural,
-  windowLength,
-} from "@/lib/markets/clock";
+import { PERIODS, periodPlural, windowLength } from "@/lib/markets/clock";
 import {
   DEFAULT_TIMER_SECONDS,
   TRADING_DEFAULTS,
@@ -32,19 +28,10 @@ import {
   overridesFrom,
   type FrictionKnobs,
 } from "@/lib/research/friction";
-import { configSummary } from "@/lib/markets/trading/summary";
-import {
-  Banner,
-  Button,
-  Card,
-  ChipButton,
-  Field,
-  InfoTip,
-  NumberField,
-  TextInput,
-  Toggle,
-} from "@/components/ui";
-import { ArrowRight, Check } from "@/components/icons";
+import { configSummary, roundsLine } from "@/lib/markets/trading/summary";
+import { InfoTip } from "@/components/ui";
+import { Check } from "@/components/icons";
+import { Btn, DeskField, DeskInput, Notice, Pane, PaneHead, Switcher, SwitchRow } from "@/components/markets/ui";
 import { useToast } from "@/components/Toast";
 
 const MARKET_TEXT: Record<MarketData, string> = {
@@ -54,7 +41,7 @@ const MARKET_TEXT: Record<MarketData, string> = {
 
 const PERIOD_TEXT: Record<TradingPeriod, string> = {
   year: "Year",
-  half: "6 months",
+  half: "6\u00a0months",
   quarter: "Quarter",
   month: "Month",
   week: "Week",
@@ -126,10 +113,11 @@ function initialText(): Record<NumKey, string> {
 
 /**
  * The paper trading setup: what a round covers and how many, on screen;
- * everything else behind "Advanced" (the optional round timer included),
- * summed up in plain words while it is closed. Validation mirrors
- * create_trading_session (lib/markets/trading/config.ts), and the server is
- * still the authority: it also checks the market data covers the chosen era.
+ * everything else behind "Advanced" (the optional round timer included). The
+ * game being built is summed up in plain words beside it, above the Create
+ * button. Validation mirrors create_trading_session
+ * (lib/markets/trading/config.ts), and the server is still the authority: it
+ * also checks the market data covers the chosen era.
  */
 export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
   const router = useRouter();
@@ -255,12 +243,11 @@ export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
     !(Number.isInteger(yearNum) && yearNum >= 1900 && yearNum < 2100);
   // A problem hidden in a closed Advanced section must still say where it is.
   const hiddenProblem =
-    !advanced && problems.some((p) => p.field !== "num_rounds");
+    !advanced && (yearBad || problems.some((p) => p.field !== "num_rounds"));
 
   const rounds = num("num_rounds");
-  const noun = periodNoun(period);
-  // Shown while Advanced is closed: the same words as the host's settings panel.
-  const summary = configSummary({ ...TRADING_DEFAULTS, ...config });
+  // Summed up in the same words as the host's settings panel.
+  const whole = { ...TRADING_DEFAULTS, ...config };
 
   async function create() {
     setBusy(true);
@@ -280,487 +267,470 @@ export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
   }
 
   return (
-    <Card>
-      <div className="flex items-center gap-2">
-        <h2 className="font-display text-xl font-extrabold uppercase tracking-tight text-ink">
-          New paper trading session
-        </h2>
-        <InfoTip label="About paper trading">
-          {simulated
-            ? "Students trade stocks in a simulated market, one round at a time. Each round plays out the market over the period it covers."
-            : "Students trade real stocks from a hidden stretch of history, one round at a time. Each round plays out the market over the period it covers; the real names and dates are revealed when the game ends."}
-        </InfoTip>
-      </div>
-
-      <div className="mt-6 space-y-4">
-        <Field label="Name this session" hint="Optional, only you see it">
-          <TextInput
-            value={label}
-            maxLength={60}
-            onChange={(e) => setLabel(e.target.value)}
-            aria-label="Session name"
-          />
-        </Field>
-
-        {bothMarkets ? (
-          <div>
-            <span className="mb-1 block text-sm font-semibold text-ink">
-              Market data
-            </span>
-            <div
-              role="group"
-              aria-label="Market data"
-              className="flex flex-wrap gap-1.5"
-            >
-              {(["historical", "simulated"] as const).map((m) => (
-                <ChipButton
-                  key={m}
-                  active={market === m}
-                  onClick={() => setMarket(m)}
-                  className="min-w-[8rem]"
-                >
-                  {MARKET_TEXT[m]}
-                </ChipButton>
-              ))}
-            </div>
-          </div>
-        ) : null}
-
-        <div>
-          <span className="mb-1 block text-sm font-semibold text-ink">
-            Each round covers
-          </span>
-          <div
-            role="group"
-            aria-label="Each round covers"
-            className="flex flex-wrap gap-1.5"
-          >
-            {PERIODS.map((p) => (
-              <ChipButton
-                key={p}
-                active={period === p}
-                onClick={() => setPeriod(p)}
-                className="min-w-[5.5rem]"
-              >
-                {PERIOD_TEXT[p]}
-              </ChipButton>
-            ))}
-          </div>
+    <div className="mx-auto grid w-full max-w-[1480px] items-start gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:p-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid min-w-0 gap-4">
+        <div className="flex items-center gap-2 pt-1">
+          <h1 className="text-2xl tracking-tight text-ink">New paper trading session</h1>
+          <InfoTip label="About paper trading">
+            {simulated
+              ? "Students trade stocks in a simulated market, one round at a time. Each round plays out the market over the period it covers."
+              : "Students trade real stocks from a hidden stretch of history, one round at a time. Each round plays out the market over the period it covers; the real names and dates are revealed when the game ends."}
+          </InfoTip>
         </div>
 
-        <div className="sm:max-w-[16rem]">
-          <Field
+        <Pane label="The game" className="grid gap-x-6 gap-y-5 p-4 sm:p-5 xl:grid-cols-2">
+          <DeskField
+            label="Session name"
+            hint="Optional, only you see it"
+            className={bothMarkets ? undefined : "xl:col-span-2"}
+          >
+            {(ids) => <DeskInput {...ids} value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />}
+          </DeskField>
+          {bothMarkets ? (
+            <Choice
+              label="Market data"
+              options={(["historical", "simulated"] as const).map((m) => ({ value: m, label: MARKET_TEXT[m] }))}
+              value={market ?? "historical"}
+              onChange={setMarket}
+            />
+          ) : null}
+          <Choice
+            label="Each round covers"
+            options={PERIODS.map((p) => ({ value: p, label: PERIOD_TEXT[p] }))}
+            value={period}
+            onChange={setPeriod}
+          />
+          <DeskField
             label={`Number of ${periodPlural(period)}`}
             hint={
-              Number.isInteger(rounds) && rounds >= 1
-                ? `${windowLength(period, rounds)} of market time`
-                : undefined
+              Number.isInteger(rounds) && rounds >= 1 ? `${windowLength(period, rounds)} of market time` : undefined
             }
             error={errorFor("num_rounds")}
           >
-            <NumberField
-              value={text.num_rounds}
-              min={1}
-              max={100}
-              inputMode="numeric"
-              onChange={setNum("num_rounds")}
-            />
-          </Field>
-        </div>
-      </div>
-
-      {advanced ? (
-        <div className="mt-6 space-y-6">
-          <Group title="Money">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Starting cash" error={errorFor("starting_wealth")}>
-                <NumberField
-                  prefix="$"
-                  value={text.starting_wealth}
-                  inputMode="decimal"
-                  onChange={setNum("starting_wealth")}
-                />
-              </Field>
-              <Field
-                label="Companies"
-                hint="Plus an index fund"
-                error={errorFor("universe_size")}
-              >
-                <NumberField
-                  value={text.universe_size}
-                  min={5}
-                  max={25}
-                  inputMode="numeric"
-                  onChange={setNum("universe_size")}
-                />
-              </Field>
-              <Field
-                label="Spread"
-                info="Every trade pays half of it: buys fill a little above the price, sells a little below."
-                error={errorFor("spread")}
-              >
-                <NumberField
-                  suffix="%"
-                  value={text.spread}
-                  inputMode="decimal"
-                  step={0.01}
-                  onChange={setNum("spread")}
-                />
-              </Field>
-              <Field
-                label="Commission per order"
-                error={errorFor("commission")}
-              >
-                <NumberField
-                  prefix="$"
-                  value={text.commission}
-                  inputMode="decimal"
-                  onChange={setNum("commission")}
-                />
-              </Field>
-            </div>
-          </Group>
-
-          <Group title="Timer">
-            <Toggle
-              label="Limit the trading time each round"
-              checked={timed}
-              onChange={setTimed}
-            />
-            {timed ? (
-              <div className="mt-4 sm:max-w-[16rem]">
-                <Field
-                  label="Trading time each round"
-                  hint="You can add time during a round"
-                  error={errorFor("round_seconds")}
-                >
-                  <NumberField
-                    suffix="s"
-                    value={text.round_seconds}
-                    min={30}
-                    max={600}
-                    inputMode="numeric"
-                    onChange={setNum("round_seconds")}
-                  />
-                </Field>
-              </div>
-            ) : (
-              <p className="mt-2 text-sm text-ink-muted">
-                Trading stays open until you close the round.
-              </p>
+            {(ids) => (
+              <NumberInput {...ids} value={text.num_rounds} min={1} max={100} onChange={setNum("num_rounds")} />
             )}
-          </Group>
+          </DeskField>
+        </Pane>
 
-          <Group title="Margin">
-            <Toggle
-              label="Let students borrow to buy (margin)"
-              checked={flags.margin_enabled}
-              onChange={setFlag("margin_enabled")}
-            />
-            {flags.margin_enabled ? (
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <Field
-                  label="Initial margin"
-                  info="The share of a purchase the student pays with their own money. 50% lets them buy up to 2× their account."
-                  error={errorFor("initial_margin")}
-                >
-                  <NumberField
-                    suffix="%"
-                    value={text.initial_margin}
-                    inputMode="decimal"
-                    onChange={setNum("initial_margin")}
-                  />
-                </Field>
-                <Field
-                  label="Maintenance margin"
-                  info="If equity falls below this share of the stocks held, the largest position is sold at the close."
-                  error={errorFor("maint_long")}
-                >
-                  <NumberField
-                    suffix="%"
-                    value={text.maint_long}
-                    inputMode="decimal"
-                    onChange={setNum("maint_long")}
-                  />
-                </Field>
-                <Field
-                  label="Loan rate above T-bills"
-                  info="A margin loan costs the T-bill rate of the day plus this, per year."
-                  error={errorFor("borrow_spread")}
-                >
-                  <NumberField
-                    suffix="%"
-                    value={text.borrow_spread}
-                    inputMode="decimal"
-                    onChange={setNum("borrow_spread")}
-                  />
-                </Field>
-              </div>
-            ) : null}
-          </Group>
+        <Pane className="px-4 py-1.5 sm:px-5">
+          <SwitchRow
+            label="Advanced setup"
+            hint="Cash, timer, margin, short selling, friction, research and class settings"
+            checked={advanced}
+            onChange={setAdvanced}
+          />
+        </Pane>
 
-          <Group title="Short selling">
-            <Toggle
-              label="Let students sell short"
-              checked={flags.shorting_enabled}
-              onChange={setFlag("shorting_enabled")}
-            />
-            {flags.shorting_enabled ? (
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <Field
-                  label="Borrow fee per year"
-                  info="Charged daily on the value of every short position."
-                  error={errorFor("borrow_fee")}
-                >
-                  <NumberField
-                    suffix="%"
-                    value={text.borrow_fee}
-                    inputMode="decimal"
-                    step={0.1}
-                    onChange={setNum("borrow_fee")}
-                  />
-                </Field>
-                <Field
-                  label="Short maintenance"
-                  info="A short position needs equity of at least this share of its value, or it is bought back at the close."
-                  error={errorFor("maint_short")}
-                >
-                  <NumberField
-                    suffix="%"
-                    value={text.maint_short}
-                    inputMode="decimal"
-                    onChange={setNum("maint_short")}
-                  />
-                </Field>
-              </div>
-            ) : null}
-          </Group>
-
-          <Group title="Friction">
-            <div
-              role="group"
-              aria-label="Friction"
-              className="flex flex-wrap gap-1.5"
-            >
-              {FRICTION_PROFILES.map((f) => (
-                <ChipButton
-                  key={f}
-                  active={!assignRandom && friction === f}
-                  onClick={() => setFriction(f)}
-                >
-                  {FRICTION_PROFILE_TEXT[f].label}
-                </ChipButton>
-              ))}
-              {PER_PLAYER_ASSIGNMENT_OFFERED ? (
-                <ChipButton
-                  active={assignRandom}
-                  onClick={() => {
-                    setAssignRandom(true);
-                    setCustomize(false);
-                  }}
-                >
-                  Low or High at random
-                </ChipButton>
-              ) : null}
-            </div>
-            {assignRandom ? (
-              <p className="mt-2 text-sm text-ink-muted">
-                Each student gets Low or High when they join, balanced across
-                the class. Only you see who has which.
-              </p>
-            ) : (
-              <>
-                <p className="mt-2 text-sm text-ink-muted">
-                  {FRICTION_PROFILE_TEXT[friction].line}.
-                </p>
-                <ul className="mt-2 space-y-1 text-sm text-ink-muted">
-                  {frictionSummary(
-                    Number.isFinite(shownKnobs.cooldown_seconds)
-                      ? shownKnobs
-                      : { ...shownKnobs, cooldown_seconds: 0 },
-                  ).map((line) => (
-                    <li key={line} className="flex gap-2">
-                      <Check className="mt-[3px] shrink-0 text-ink" />
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-3">
-                  <Toggle
-                    label="Customize each setting"
-                    checked={customize}
-                    onChange={setCustomize}
-                  />
-                </div>
-                {customize ? (
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    {KNOB_KEYS.filter((k) => k !== "cooldown_seconds").map(
-                      (k) => (
-                        <Toggle
-                          key={k}
-                          label={KNOB_TEXT[k]}
-                          checked={knobs[k] as boolean}
-                          onChange={setKnob(k)}
-                        />
-                      ),
-                    )}
-                    <Field
-                      label={`${KNOB_TEXT.cooldown_seconds} (seconds)`}
-                      error={
-                        errorFor("friction_overrides")
-                          ? `Must be a whole number from 0 to ${COOLDOWN_MAX}`
-                          : null
-                      }
-                    >
-                      <NumberField
-                        value={cooldownText}
-                        inputMode="numeric"
-                        min={0}
-                        max={COOLDOWN_MAX}
-                        onChange={(e) => setCooldownText(e.target.value)}
+        {advanced ? (
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+            <div className="grid min-w-0 gap-4">
+              <Group title="Money">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <DeskField label="Starting cash" error={errorFor("starting_wealth")}>
+                    {(ids) => (
+                      <NumberInput
+                        {...ids}
+                        decimal
+                        prefix="$"
+                        value={text.starting_wealth}
+                        onChange={setNum("starting_wealth")}
                       />
-                    </Field>
+                    )}
+                  </DeskField>
+                  <DeskField label="Companies" hint="Plus an index fund" error={errorFor("universe_size")}>
+                    {(ids) => (
+                      <NumberInput
+                        {...ids}
+                        value={text.universe_size}
+                        min={5}
+                        max={25}
+                        onChange={setNum("universe_size")}
+                      />
+                    )}
+                  </DeskField>
+                  <DeskField
+                    label="Spread"
+                    info="Every trade pays half of it: buys fill a little above the price, sells a little below."
+                    error={errorFor("spread")}
+                  >
+                    {(ids) => (
+                      <NumberInput
+                        {...ids}
+                        decimal
+                        suffix="%"
+                        step={0.01}
+                        value={text.spread}
+                        onChange={setNum("spread")}
+                      />
+                    )}
+                  </DeskField>
+                  <DeskField label="Commission per order" error={errorFor("commission")}>
+                    {(ids) => (
+                      <NumberInput
+                        {...ids}
+                        decimal
+                        prefix="$"
+                        value={text.commission}
+                        onChange={setNum("commission")}
+                      />
+                    )}
+                  </DeskField>
+                </div>
+              </Group>
+
+              <Group title="Timer">
+                <SwitchRow
+                  label="Limit the trading time each round"
+                  hint={timed ? undefined : "Trading stays open until you close the round."}
+                  checked={timed}
+                  onChange={setTimed}
+                />
+                {timed ? (
+                  <DeskField
+                    label="Trading time each round"
+                    hint="You can add time during a round"
+                    error={errorFor("round_seconds")}
+                    className="mt-2"
+                  >
+                    {(ids) => (
+                      <NumberInput
+                        {...ids}
+                        suffix="s"
+                        value={text.round_seconds}
+                        min={30}
+                        max={600}
+                        onChange={setNum("round_seconds")}
+                        wrapperClassName={HALF}
+                      />
+                    )}
+                  </DeskField>
+                ) : null}
+              </Group>
+
+              <Group title="Margin">
+                <SwitchRow
+                  label="Let students borrow to buy (margin)"
+                  checked={flags.margin_enabled}
+                  onChange={setFlag("margin_enabled")}
+                />
+                {flags.margin_enabled ? (
+                  <div className="mt-2 grid gap-4 sm:grid-cols-2">
+                    <DeskField
+                      label="Initial margin"
+                      info="The share of a purchase the student pays with their own money. 50% lets them buy up to 2× their account."
+                      error={errorFor("initial_margin")}
+                    >
+                      {(ids) => (
+                        <NumberInput
+                          {...ids}
+                          decimal
+                          suffix="%"
+                          value={text.initial_margin}
+                          onChange={setNum("initial_margin")}
+                        />
+                      )}
+                    </DeskField>
+                    <DeskField
+                      label="Maintenance margin"
+                      info="If equity falls below this share of the stocks held, the largest position is sold at the close."
+                      error={errorFor("maint_long")}
+                    >
+                      {(ids) => (
+                        <NumberInput
+                          {...ids}
+                          decimal
+                          suffix="%"
+                          value={text.maint_long}
+                          onChange={setNum("maint_long")}
+                        />
+                      )}
+                    </DeskField>
+                    <DeskField
+                      label="Loan rate above T-bills"
+                      info="A margin loan costs the T-bill rate of the day plus this, per year."
+                      error={errorFor("borrow_spread")}
+                    >
+                      {(ids) => (
+                        <NumberInput
+                          {...ids}
+                          decimal
+                          suffix="%"
+                          value={text.borrow_spread}
+                          onChange={setNum("borrow_spread")}
+                        />
+                      )}
+                    </DeskField>
                   </div>
                 ) : null}
-              </>
-            )}
-          </Group>
+              </Group>
 
-          <Group title="Research">
-            <Toggle
-              label="Research mode (consent screen first)"
-              checked={researchMode}
-              onChange={setResearchMode}
-            />
-            <p className="mt-2 text-sm text-ink-muted">
-              {researchMode
-                ? "Students answer a consent screen before they play; only those who agree are recorded."
-                : "Behaviour is logged for every student, under codes instead of names."}
-            </p>
-          </Group>
-
-          <Group title="The class">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Toggle
-                label="Market headlines each round"
-                checked={flags.headlines}
-                onChange={setFlag("headlines")}
-              />
-              <Toggle
-                label="Show full leaderboard to students"
-                checked={flags.show_full_leaderboard_to_students}
-                onChange={setFlag("show_full_leaderboard_to_students")}
-              />
-              <Toggle
-                label="Allow late join (after start)"
-                checked={flags.allow_late_join}
-                onChange={setFlag("allow_late_join")}
-              />
+              <Group title="Short selling">
+                <SwitchRow
+                  label="Let students sell short"
+                  checked={flags.shorting_enabled}
+                  onChange={setFlag("shorting_enabled")}
+                />
+                {flags.shorting_enabled ? (
+                  <div className="mt-2 grid gap-4 sm:grid-cols-2">
+                    <DeskField
+                      label="Borrow fee per year"
+                      info="Charged daily on the value of every short position."
+                      error={errorFor("borrow_fee")}
+                    >
+                      {(ids) => (
+                        <NumberInput
+                          {...ids}
+                          decimal
+                          suffix="%"
+                          step={0.1}
+                          value={text.borrow_fee}
+                          onChange={setNum("borrow_fee")}
+                        />
+                      )}
+                    </DeskField>
+                    <DeskField
+                      label="Short maintenance"
+                      info="A short position needs equity of at least this share of its value, or it is bought back at the close."
+                      error={errorFor("maint_short")}
+                    >
+                      {(ids) => (
+                        <NumberInput
+                          {...ids}
+                          decimal
+                          suffix="%"
+                          value={text.maint_short}
+                          onChange={setNum("maint_short")}
+                        />
+                      )}
+                    </DeskField>
+                  </div>
+                ) : null}
+              </Group>
             </div>
-          </Group>
 
-          {simulated ? null : (
-            <Group title="Era">
-              <Toggle
-                label="Pick the era myself"
-                checked={pickYear}
-                onChange={setPickYear}
-              />
-              {pickYear ? (
-                <div className="mt-4 sm:max-w-[16rem]">
-                  <Field
-                    label="Year 1 is"
-                    hint="The real year the game starts in. Students never see it."
-                    error={
-                      yearBad && year !== "" ? "Enter a year, like 1987" : null
+            <div className="grid min-w-0 gap-4">
+              <Group title="Friction">
+                <Switcher<FrictionProfile | "random">
+                  label="Friction"
+                  options={[
+                    ...FRICTION_PROFILES.map((f) => ({ value: f, label: FRICTION_PROFILE_TEXT[f].label })),
+                    ...(PER_PLAYER_ASSIGNMENT_OFFERED
+                      ? [{ value: "random" as const, label: "Low or High at random" }]
+                      : []),
+                  ]}
+                  value={assignRandom ? "random" : friction}
+                  onChange={(v) => {
+                    if (v === "random") {
+                      setAssignRandom(true);
+                      setCustomize(false);
+                    } else {
+                      setFriction(v);
                     }
-                  >
-                    <NumberField
-                      value={year}
-                      inputMode="numeric"
-                      onChange={(e) => setYear(e.target.value)}
+                  }}
+                />
+                {assignRandom ? (
+                  <p className="mt-3 text-[13px] text-ink-muted">
+                    Each student gets Low or High when they join, balanced across the class. Only you see who has
+                    which.
+                  </p>
+                ) : (
+                  <>
+                    <p className="mt-3 text-[13px] text-ink-muted">{FRICTION_PROFILE_TEXT[friction].line}.</p>
+                    <CheckList
+                      className="mt-2"
+                      lines={frictionSummary(
+                        Number.isFinite(shownKnobs.cooldown_seconds)
+                          ? shownKnobs
+                          : { ...shownKnobs, cooldown_seconds: 0 },
+                      )}
                     />
-                  </Field>
+                    <SwitchRow
+                      label="Customize each setting"
+                      checked={customize}
+                      onChange={setCustomize}
+                      className="mt-3 border-t-hair border-line pt-2"
+                    />
+                    {customize ? (
+                      <div className="divide-y-hair divide-line">
+                        {KNOB_KEYS.filter((k) => k !== "cooldown_seconds").map((k) => (
+                          <SwitchRow
+                            key={k}
+                            label={KNOB_TEXT[k]}
+                            checked={knobs[k] as boolean}
+                            onChange={setKnob(k)}
+                          />
+                        ))}
+                        <DeskField
+                          label={`${KNOB_TEXT.cooldown_seconds} (seconds)`}
+                          error={
+                            errorFor("friction_overrides") ? `Must be a whole number from 0 to ${COOLDOWN_MAX}` : null
+                          }
+                          className="pt-3"
+                        >
+                          {(ids) => (
+                            <NumberInput
+                              {...ids}
+                              value={cooldownText}
+                              min={0}
+                              max={COOLDOWN_MAX}
+                              onChange={(e) => setCooldownText(e.target.value)}
+                              wrapperClassName={HALF}
+                            />
+                          )}
+                        </DeskField>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </Group>
+
+              <Group title="Research">
+                <SwitchRow
+                  label="Research mode (consent screen first)"
+                  hint={
+                    researchMode
+                      ? "Students answer a consent screen before they play; only those who agree are recorded."
+                      : "Behaviour is logged for every student, under codes instead of names."
+                  }
+                  checked={researchMode}
+                  onChange={setResearchMode}
+                />
+              </Group>
+
+              <Group title="The class">
+                <div className="divide-y-hair divide-line">
+                  <SwitchRow
+                    label="Market headlines each round"
+                    checked={flags.headlines}
+                    onChange={setFlag("headlines")}
+                  />
+                  <SwitchRow
+                    label="Show full leaderboard to students"
+                    checked={flags.show_full_leaderboard_to_students}
+                    onChange={setFlag("show_full_leaderboard_to_students")}
+                  />
+                  <SwitchRow
+                    label="Allow late join (after start)"
+                    checked={flags.allow_late_join}
+                    onChange={setFlag("allow_late_join")}
+                  />
                 </div>
-              ) : (
-                <p className="mt-2 text-sm text-ink-muted">
-                  The server picks a random era with enough data for this many{" "}
-                  {periodPlural(period)}.
-                </p>
+              </Group>
+
+              {simulated ? null : (
+                <Group title="Era">
+                  <SwitchRow
+                    label="Pick the era myself"
+                    hint={
+                      pickYear
+                        ? undefined
+                        : `The server picks a random era with enough data for this many ${periodPlural(period)}.`
+                    }
+                    checked={pickYear}
+                    onChange={setPickYear}
+                  />
+                  {pickYear ? (
+                    <DeskField
+                      label="Year 1 is"
+                      hint="The real year the game starts in. Students never see it."
+                      error={yearBad && year !== "" ? "Enter a year, like 1987" : null}
+                      className="mt-2"
+                    >
+                      {(ids) => (
+                        <NumberInput
+                          {...ids}
+                          value={year}
+                          onChange={(e) => setYear(e.target.value)}
+                          wrapperClassName={HALF}
+                        />
+                      )}
+                    </DeskField>
+                  ) : null}
+                </Group>
               )}
-            </Group>
-          )}
-        </div>
-      ) : (
-        <div className="mt-6 rounded-xl border-2 border-ink bg-brand-soft p-4 shadow-card">
-          <div className="font-display text-sm font-extrabold uppercase tracking-tight text-ink">
-            Standard setup
+            </div>
           </div>
-          <ul className="mt-2 space-y-1.5 text-sm text-ink-muted">
-            {summary.map((line) => (
-              <li key={line} className="flex gap-2">
-                <Check className="mt-[3px] shrink-0 text-ink" />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="mt-4">
-        <Toggle
-          label="Advanced setup (change all settings)"
-          checked={advanced}
-          onChange={setAdvanced}
-        />
+        ) : null}
       </div>
 
-      {hiddenProblem ? (
-        <div className="mt-4">
-          <Banner kind="error">
-            An advanced setting is out of range. Open Advanced setup to fix it.
-          </Banner>
-        </div>
-      ) : null}
-      {error ? (
-        <div className="mt-4">
-          <Banner kind="error">{error}</Banner>
-        </div>
-      ) : null}
-
-      <div className="mt-6">
-        <Button
-          variant="gold"
-          onClick={create}
-          disabled={busy || problems.length > 0 || yearBad}
-          className="w-full text-lg shadow-pop"
-        >
-          {busy ? (
-            "Creating…"
-          ) : (
-            <>
-              Create session <ArrowRight />
-            </>
-          )}
-        </Button>
-      </div>
-    </Card>
+      {/* Like an order ticket: what is about to be created, and the button, always in view. */}
+      <aside className="min-w-0 lg:sticky lg:top-20">
+        <Pane label="Summary" className="p-4 sm:p-5">
+          <h2 className="text-[13px] !font-medium text-ink-muted">Your game</h2>
+          <p className="num mt-1 text-base font-semibold tracking-tight text-ink">{roundsLine(whole)}</p>
+          <CheckList className="mt-4 border-t-hair border-line pt-4" lines={configSummary(whole)} />
+          {hiddenProblem ? (
+            <Notice tone="error" className="mt-4">
+              An advanced setting is out of range. Open Advanced setup to fix it.
+            </Notice>
+          ) : null}
+          {error ? (
+            <Notice tone="error" className="mt-4">
+              {error}
+            </Notice>
+          ) : null}
+          <Btn
+            variant="primary"
+            size="lg"
+            onClick={create}
+            disabled={busy || problems.length > 0 || yearBad}
+            className="mt-5 w-full"
+          >
+            {busy ? "Creating…" : "Create session"}
+          </Btn>
+        </Pane>
+      </aside>
+    </div>
   );
 }
 
-function Group({
-  title,
-  children,
+/** A lone box lines up with the two-column grids around it. */
+const HALF = "sm:max-w-[calc(50%-0.5rem)]";
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Pane className="pb-4">
+      <PaneHead title={title} className="sm:px-5" />
+      <div className="px-4 sm:px-5">{children}</div>
+    </Pane>
+  );
+}
+
+/** A labelled row of options, one of them chosen. */
+function Choice<T extends string>({
+  label,
+  ...props
 }: {
-  title: string;
-  children: React.ReactNode;
+  label: string;
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (v: T) => void;
 }) {
   return (
-    <section>
-      <h3 className="mb-2 font-display text-xs font-extrabold uppercase tracking-wide text-ink-muted">
-        {title}
-      </h3>
-      {children}
-    </section>
+    <div className="min-w-0">
+      <span aria-hidden="true" className="mb-1.5 block text-[13px] font-medium text-ink">
+        {label}
+      </span>
+      <Switcher label={label} {...props} className="[&>button]:px-0.5" />
+    </div>
   );
+}
+
+function CheckList({ lines, className }: { lines: string[]; className?: string }) {
+  return (
+    <ul className={clsx("space-y-2 text-[13px] leading-5 text-ink", className)}>
+      {lines.map((line) => (
+        <li key={line} className="flex gap-2.5">
+          <Check className="mt-[3px] shrink-0 text-play" />
+          <span className="min-w-0">{line}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A number box; `decimal` brings up a keypad with a decimal point. */
+function NumberInput({ decimal, ...props }: ComponentProps<typeof DeskInput> & { decimal?: boolean }) {
+  return <DeskInput type="number" inputMode={decimal ? "decimal" : "numeric"} {...props} />;
 }

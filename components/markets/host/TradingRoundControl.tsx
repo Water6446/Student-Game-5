@@ -1,79 +1,51 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import Link from "next/link";
+import { useMemo, useState, type ReactNode } from "react";
 import { clsx } from "@/components/clsx";
-import {
-  formatCountdown,
-  formatGameMonth,
-  periodNoun,
-  periodSpan,
-} from "@/lib/markets/clock";
-import { tradePresentPath } from "@/lib/markets/routes";
-import {
-  indexPath,
-  periodChanges,
-  rankMoves,
-} from "@/lib/markets/trading/host";
-import {
-  Banner,
-  Button,
-  Card,
-  CountUp,
-  SectionTitle,
-  buttonClasses,
-} from "@/components/ui";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Clock,
-  Flag,
-  Lock,
-  Monitor,
-  Newspaper,
-  Plus,
-  Trash,
-  Trophy,
-} from "@/components/icons";
+import { formatCountdown, formatGameMonth, periodNoun } from "@/lib/markets/clock";
+import { classLines, indexPath, periodChanges, rankMoves } from "@/lib/markets/trading/host";
+import { isSimulatedMarket } from "@/lib/markets/trading/config";
+import { CountUp } from "@/components/ui";
+import { ArrowRight, Flag, Lock, Plus, Trash } from "@/components/icons";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useHotkeys } from "@/components/use-hotkeys";
-import { RoundTrack } from "@/components/host/RoundTrack";
-import { WealthChart } from "@/components/host/WealthChart";
-import { ChangeChip, TickerBadge } from "@/components/markets/parts";
+import { keepKeys } from "@/components/markets/keep-keys";
+import { RoundMeter } from "@/components/markets/RoundMeter";
+import { Btn, Change, MarketStatus, Notice, PaneHead, type DeskButtonVariant } from "@/components/markets/ui";
+import { ResearchExport } from "@/components/research/ResearchExport";
+import { ClassChart } from "./ClassChart";
 import type { HostActions, HostModel } from "./model";
 import {
   DevDataBanner,
+  Disclosure,
+  HostBar,
   HostStandings,
+  Progress,
   RealDates,
   SettingsDisclosure,
-  TradingStatusBadge,
+  splitMovers,
+  TickerLine,
 } from "./parts";
-import { isSimulatedMarket } from "@/lib/markets/trading/config";
-import { ResearchExport } from "@/components/research/ResearchExport";
 
 const EXTEND_SECONDS = 30;
 
 /**
- * The host's live screen while a game runs. One pinned action does the next
- * thing (Lock & reveal → Next quarter → … → Finish game), the round clock and
- * the order counter sit under it while trading is open, and the period's
- * result replaces them once it is revealed. Standings and the class's wealth
- * chart fill the rest; the real dates hide behind a host-only control.
+ * The host's live screen while a game runs, filling the window from 1024px up.
+ * The panel on the right holds the one action that does the next thing (Lock &
+ * reveal → Next quarter → … → Finish game), always in view, over the round's
+ * clock and order count, then the period's result. The class chart and the
+ * standings fill the rest; the real dates hide behind a host-only control. On
+ * a phone the panel comes first and the page scrolls.
  */
-export function TradingRoundControl({
-  model,
-  actions,
-}: {
-  model: HostModel;
-  actions: HostActions;
-}) {
+export function TradingRoundControl({ model, actions }: { model: HostModel; actions: HostActions }) {
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // the student picked out on the chart and in the standings together
+  const [active, setActive] = useState<string | null>(null);
   const { cfg, phase, round } = model;
   const noun = periodNoun(cfg.period);
   const last = round >= cfg.num_rounds;
-  const span = periodSpan(cfg.period, round);
 
   async function run(fn: () => Promise<string | null>) {
     setBusy(true);
@@ -89,8 +61,8 @@ export function TradingRoundControl({
       body: (
         <>
           <p>
-            You&apos;re at {noun.toLowerCase()} {round} of {cfg.num_rounds}. The
-            game ends now: no more trading, students see their final results
+            You&apos;re at {noun.toLowerCase()} {round} of {cfg.num_rounds}. The game ends now: no more trading,
+            students see their final results
             {isSimulatedMarket(cfg) ? "" : " and the real companies"}.
           </p>
           <p>This cannot be undone.</p>
@@ -112,14 +84,13 @@ export function TradingRoundControl({
     if (ok) void run(actions.deleteSession);
   }
 
-  // The pinned button and its keyboard shortcut read the SAME choice. Gold for
-  // the beats that move the game (reveal, finish); blue for moving on.
+  // The pinned button and its keyboard shortcut read the SAME choice.
   const primary: {
     label: string;
     run: () => void;
     disabled: boolean;
-    variant: "gold" | "primary";
-    icon?: React.ReactNode;
+    variant?: DeskButtonVariant;
+    icon?: ReactNode;
   } | null =
     phase === "loading"
       ? null
@@ -128,7 +99,6 @@ export function TradingRoundControl({
             label: "Lock & reveal",
             run: () => run(actions.lockAndReveal),
             disabled: busy || model.settling,
-            variant: "gold",
             icon: <Lock />,
           }
         : phase === "closed"
@@ -136,225 +106,173 @@ export function TradingRoundControl({
               label: busy ? "Revealing…" : "Reveal the market",
               run: () => run(actions.lockAndReveal),
               disabled: busy,
-              variant: "gold",
             }
           : last
             ? {
                 label: "Finish game",
                 run: () => run(actions.finish),
                 disabled: busy,
-                variant: "gold",
-                icon: <Trophy />,
+                icon: <Flag />,
               }
             : {
                 label: `Next ${noun.toLowerCase()}`,
                 run: () => run(actions.next),
                 disabled: busy,
-                variant: "primary",
                 icon: <ArrowRight />,
               };
   const primaryReady = primary != null && !primary.disabled;
-  useHotkeys(
-    primaryReady
-      ? { space: () => primary!.run(), enter: () => primary!.run() }
-      : {},
-  );
+  useHotkeys(primaryReady ? { space: () => primary!.run(), enter: () => primary!.run() } : {});
 
-  const active = useMemo(
-    () => new Set(model.players.map((p) => p.id)),
-    [model.players],
-  );
+  const roster = useMemo(() => new Set(model.players.map((p) => p.id)), [model.players]);
   const moves = useMemo(
-    () => rankMoves(model.rounds, model.allocations, (id) => active.has(id)),
-    [model.rounds, model.allocations, active],
+    () => rankMoves(model.rounds, model.allocations, (id) => roster.has(id)),
+    [model.rounds, model.allocations, roster],
   );
   const changes = useMemo(
     () => periodChanges(model.rounds, model.allocations),
     [model.rounds, model.allocations],
   );
-  const benchmark = useMemo(() => {
-    const series = indexPath(model.periods, cfg.starting_wealth);
-    return series.length > 0 ? { label: "The index fund", series } : null;
-  }, [model.periods, cfg.starting_wealth]);
-  // Each segment green or red by the market's move that period.
-  const track = useMemo(
-    () =>
-      model.periods.map((p) => ({
-        round_number: p.round_number,
-        status: "revealed",
-        market_outcome:
-          p.index_return == null
-            ? null
-            : p.index_return >= 0
-              ? ("good" as const)
-              : ("bad" as const),
-      })),
-    [model.periods],
+  const lines = useMemo(
+    () => classLines(model.players, model.rounds, model.allocations, cfg.starting_wealth),
+    [model.players, model.rounds, model.allocations, cfg.starting_wealth],
+  );
+  const index = useMemo(
+    () => indexPath(model.periods, cfg.starting_wealth),
+    [model.periods, cfg.starting_wealth],
   );
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
-      {model.devData ? (
-        <div className="mb-4">
-          <DevDataBanner />
-        </div>
-      ) : null}
-      <header className="mb-6">
-        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-          <div className="min-w-0">
-            <Link
-              href="/host"
-              className="inline-flex min-h-[32px] items-center gap-1 text-sm font-semibold text-ink-muted transition hover:text-ink"
-            >
-              <ArrowLeft /> Dashboard
-            </Link>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="font-display text-3xl font-black uppercase tracking-tight text-ink sm:text-4xl">
-                {noun} {round}
-                <span className="text-ink-subtle"> / {cfg.num_rounds}</span>
-              </h1>
-              <TradingStatusBadge phase={phase} />
-            </div>
-            <p className="mt-0.5 truncate text-sm text-ink-muted">
-              {[span, model.title, model.joinCode].filter(Boolean).join(" · ")}
-            </p>
-          </div>
-          <div className="flex items-center gap-1 sm:gap-2">
-            <Link
-              href={tradePresentPath(model.sessionId)}
-              target="_blank"
-              aria-label="Present: open the projector view in a new tab"
-              className={buttonClasses("secondary", "sm", "min-w-[44px]")}
-              title="Open the projector view in a new tab"
-            >
-              <Monitor /> <span className="hidden sm:inline">Present</span>
-            </Link>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={finishEarly}
-              disabled={busy}
-              aria-label="Finish early: end the game now"
-              title="End the game now"
-              className="min-w-[44px]"
-            >
-              <Flag /> <span className="hidden sm:inline">Finish early</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={deleteSession}
-              disabled={busy}
-              aria-label="Delete this session"
-              title="Delete this session"
-              className="min-w-[44px] text-loss hover:bg-loss-soft hover:text-loss"
-            >
-              <Trash /> <span className="hidden sm:inline">Delete</span>
-            </Button>
-          </div>
-        </div>
-        <RoundTrack
-          total={cfg.num_rounds}
-          current={round}
-          phase={phase === "revealed" ? "revealed" : "open"}
-          rounds={track}
-          sharedBasic
-        />
-      </header>
+    <div className="flex min-h-dvh flex-col lg:h-[calc(100dvh-var(--desk-top,0px))] lg:min-h-[600px]">
+      <HostBar sessionId={model.sessionId} joinCode={model.joinCode} title={model.title}>
+        <RoundMeter cfg={cfg} round={round} phase={phase} className="shrink-0" />
+        {/* the panel below has the clock */}
+        <MarketStatus phase={phase} secs={null} className="ml-2 hidden sm:inline-flex" />
+      </HostBar>
+      {model.devData ? <DevDataBanner /> : null}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card className="min-w-0 space-y-5">
+      <div className="grid gap-px bg-line lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_344px] xl:grid-cols-[minmax(0,1fr)_384px]">
+        <aside
+          aria-label="Run the round"
+          className="pane-scroll flex flex-col bg-surface lg:order-last lg:min-h-0"
+        >
           {/* Pinned first, so Lock & reveal and Next sit under the same cursor. */}
-          {primary ? (
-            <Button
-              onClick={primary.run}
-              disabled={primary.disabled}
-              variant={primary.variant}
-              className="w-full text-lg shadow-pop"
-            >
-              {primary.label}
-              {primary.icon}
-            </Button>
-          ) : (
-            <>
-              <Button disabled variant="secondary" className="w-full text-lg">
-                Loading {noun.toLowerCase()} {round}…
-              </Button>
-              <p className="text-center font-editorial text-sm italic text-ink-subtle">
-                Syncing with the server…
-              </p>
-            </>
-          )}
+          <div className="sticky top-0 z-10 border-b-hair border-line bg-surface p-4">
+            {primary ? (
+              <>
+                <Btn
+                  size="lg"
+                  variant={primary.variant}
+                  onClick={primary.run}
+                  disabled={primary.disabled}
+                  className="w-full"
+                >
+                  {primary.label}
+                  {primary.icon}
+                </Btn>
+                <p className="mt-2 hidden text-center text-xs text-ink-subtle lg:block">or press Space</p>
+              </>
+            ) : (
+              <>
+                <Btn size="lg" variant="outline" disabled className="w-full">
+                  Loading {noun.toLowerCase()} {round}…
+                </Btn>
+                <p className="mt-2 text-center text-xs text-ink-subtle">Syncing with the server…</p>
+              </>
+            )}
+            {error ? (
+              <Notice tone="error" className="mt-3">
+                {error}
+              </Notice>
+            ) : null}
+          </div>
 
-          {error ? <Banner kind="error">{error}</Banner> : null}
+          <div className="divide-y-hair divide-line border-line max-lg:border-b-0 lg:border-b-hair">
+            {phase === "open" || phase === "closed" ? (
+              <OpenPanel model={model} busy={busy} onExtend={() => run(() => actions.extend(EXTEND_SECONDS))} />
+            ) : phase === "revealed" ? (
+              <RevealedPanel model={model} />
+            ) : null}
 
-          {phase === "open" || phase === "closed" ? (
-            <OpenPanel
-              model={model}
-              busy={busy}
-              onExtend={() => run(() => actions.extend(EXTEND_SECONDS))}
-            />
-          ) : phase === "revealed" ? (
-            <RevealedPanel model={model} />
-          ) : null}
-
-          <SettingsDisclosure
-            cfg={cfg}
-            knobs={model.knobs}
-            conditions={model.conditions}
-          >
-            <div>
-              <div className="mb-2 font-display text-xs font-extrabold uppercase tracking-wide text-ink">
-                Research data so far
-              </div>
+            <SettingsDisclosure cfg={cfg} knobs={model.knobs} conditions={model.conditions} />
+            <Disclosure title="Research data so far">
               <ResearchExport
                 joinCode={model.joinCode}
                 researchMode={cfg.research_mode}
                 loadTables={actions.loadResearch}
                 loadEvents={actions.loadResearchEvents}
               />
+            </Disclosure>
+            {isSimulatedMarket(cfg) ? null : (
+              <RealDates loadTruth={actions.loadTruth} instruments={model.instruments} />
+            )}
+            {/* Last, away from the button that gets pressed every round. */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-2">
+              <Btn variant="ghost" size="sm" onClick={finishEarly} disabled={busy} title="End the game now">
+                <Flag /> Finish early
+              </Btn>
+              <Btn
+                variant="ghost"
+                size="sm"
+                onClick={deleteSession}
+                disabled={busy}
+                className="!text-loss hover:bg-loss-soft"
+              >
+                <Trash /> Delete session
+              </Btn>
             </div>
-          </SettingsDisclosure>
-          {isSimulatedMarket(cfg) ? null : (
-            <RealDates
-              loadTruth={actions.loadTruth}
-              instruments={model.instruments}
-            />
+          </div>
+        </aside>
+
+        <main
+          className={clsx(
+            "grid min-w-0 gap-px lg:min-h-0",
+            lines.length > 0
+              ? "max-lg:grid-rows-[20rem_auto] lg:grid-rows-[minmax(220px,1fr)_minmax(0,1.15fr)]"
+              : "grid-rows-[auto_minmax(0,1fr)]",
           )}
-        </Card>
-
-        <Card className="min-w-0">
-          <SectionTitle
-            className="mb-3"
-            info="By account value at the last close. Sharpe is annualized from each player's period returns; drawdown is the largest fall from a peak."
-            infoLabel="About the standings"
-          >
-            Standings
-          </SectionTitle>
-          <HostStandings
-            standings={model.standings}
-            players={model.players}
-            moves={moves}
-            changes={changes}
-            manage={actions.manage}
-          />
-        </Card>
+        >
+          <h1 className="sr-only">
+            {noun} {round} of {cfg.num_rounds}
+          </h1>
+          <section aria-label="Class account values" className="min-h-0 bg-surface">
+            <ClassChart
+              lines={lines}
+              index={index}
+              period={cfg.period}
+              startingCash={cfg.starting_wealth}
+              active={active}
+              onActive={setActive}
+            />
+          </section>
+          <section className="flex min-h-0 flex-col bg-surface">
+            <PaneHead
+              title="Standings"
+              count={model.players.length || null}
+              info="By account value at the last close. Sharpe is annualized from each player's period returns; drawdown is the largest fall from a peak."
+            />
+            <div
+              role="region"
+              aria-label="Standings"
+              tabIndex={0}
+              onKeyDown={keepKeys}
+              className="pane-scroll focus-inset min-h-0 flex-1"
+            >
+              <HostStandings
+                standings={model.standings}
+                players={model.players}
+                moves={moves}
+                changes={changes}
+                startingCash={cfg.starting_wealth}
+                noun={noun}
+                manage={actions.manage}
+                active={active}
+                onActive={setActive}
+              />
+            </div>
+          </section>
+        </main>
       </div>
-
-      <Card className="mt-6">
-        <SectionTitle className="mb-3">
-          Account values by {noun.toLowerCase()}
-        </SectionTitle>
-        <WealthChart
-          players={model.players}
-          rounds={model.rounds}
-          allocations={model.allocations}
-          startingWealth={cfg.starting_wealth}
-          benchmark={benchmark}
-          unitLabel={noun}
-        />
-      </Card>
-    </main>
+    </div>
   );
 }
 
@@ -362,15 +280,7 @@ export function TradingRoundControl({
  * While trading is open (or just closed): who has traded and, in a timed game,
  * the clock and more time. With no timer (null seconds) the host just closes it.
  */
-function OpenPanel({
-  model,
-  busy,
-  onExtend,
-}: {
-  model: HostModel;
-  busy: boolean;
-  onExtend: () => void;
-}) {
+function OpenPanel({ model, busy, onExtend }: { model: HostModel; busy: boolean; onExtend: () => void }) {
   const secs = model.secondsLeft;
   const timeUp = secs === 0 && model.roundStatus === "open";
   const locked = model.roundStatus === "locked";
@@ -381,96 +291,75 @@ function OpenPanel({
   const names = new Map(model.instruments.map((i) => [i.slot, i]));
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col items-center gap-3 text-center">
-        {locked ? (
-          <span className="inline-flex animate-stamp items-center gap-2 rounded-xl border-[3px] border-ink bg-brand px-4 py-1.5 font-display text-lg font-black uppercase tracking-tight text-ink shadow-card">
-            <Lock /> Trading closed
-          </span>
-        ) : secs == null ? (
-          <span className="inline-flex items-center rounded-xl border-[3px] border-ink bg-surface px-4 py-1.5 font-display text-lg font-black uppercase tracking-tight text-ink shadow-card">
-            Trading is open
-          </span>
-        ) : (
-          <span
-            className={clsx(
-              "inline-flex items-center gap-3 rounded-2xl border-[3px] border-ink px-5 py-2 font-mono text-5xl font-black tabular-nums shadow-card transition-colors",
-              urgent
-                ? "bg-loss text-white"
-                : timeUp
-                  ? "bg-paper-2 text-ink-muted"
-                  : "bg-surface text-ink",
-            )}
-            role="timer"
-            aria-label={`${formatCountdown(secs)} left to trade`}
-          >
-            <Clock className="text-[0.6em]" />
-            {formatCountdown(secs)}
-          </span>
-        )}
-        <p className="font-editorial text-sm italic text-ink-muted">
-          {locked
-            ? "Playing out the period…"
-            : timeUp
-              ? "Time's up: no new orders. Reveal, or add time."
-              : secs == null
-                ? "Lock and reveal when the class is ready"
-                : "left to trade"}
-        </p>
+    <>
+      <section aria-label="Trading" className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+        <div className="min-w-0">
+          {locked ? (
+            <p className="flex items-center gap-2 text-lg font-semibold text-ink">
+              <Lock aria-hidden="true" /> Trading closed
+            </p>
+          ) : secs == null ? (
+            <p className="text-lg font-semibold text-ink">Trading is open</p>
+          ) : (
+            <p
+              role="timer"
+              aria-label={`${formatCountdown(secs)} left to trade`}
+              className={clsx(
+                "num text-5xl font-semibold leading-none tracking-tight transition-colors",
+                urgent ? "text-loss" : timeUp ? "text-ink-subtle" : "text-ink",
+              )}
+            >
+              {formatCountdown(secs)}
+            </p>
+          )}
+          <p className="mt-1 text-[13px] text-ink-muted">
+            {locked
+              ? "Playing out the period…"
+              : timeUp
+                ? "Time's up: no new orders. Reveal, or add time."
+                : secs == null
+                  ? "Lock and reveal when the class is ready."
+                  : "left to trade"}
+          </p>
+        </div>
         {model.roundStatus === "open" && secs != null ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={onExtend}
-            disabled={busy}
-          >
+          <Btn variant="outline" size="sm" onClick={onExtend} disabled={busy}>
             <Plus /> {EXTEND_SECONDS} seconds
-          </Button>
+          </Btn>
         ) : null}
-      </div>
+      </section>
 
-      <div className="text-center">
-        <div className="font-mono text-5xl font-black text-ink">
-          {traded == null ? "—" : <CountUp value={traded} duration={400} />}
-          <span className="text-ink-subtle"> / {total}</span>
+      <section aria-label="Orders this round" className="px-4 py-4">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="text-[13px] text-ink-muted">
+            {total > 0 && traded === total ? "Everyone has traded" : "Have placed an order"}
+          </p>
+          <p className="num text-lg font-semibold text-ink">
+            {traded == null ? "—" : <CountUp value={traded} duration={400} />}
+            <span className="font-medium text-ink-muted"> of {total}</span>
+          </p>
         </div>
-        <Meter value={traded ?? 0} total={total} />
-        <div className="mt-1.5 font-display text-xs font-extrabold uppercase tracking-wide text-ink-muted">
-          {total > 0 && traded === total
-            ? "Everyone has traded"
-            : "have placed an order"}
-        </div>
+        <Progress value={traded ?? 0} total={total} className="mt-2" />
         {a && a.orders > 0 ? (
-          <p className="mt-1 text-xs text-ink-subtle">
+          <p className="num mt-2 text-xs text-ink-subtle">
             {a.orders} order{a.orders === 1 ? "" : "s"} this round
           </p>
         ) : null}
-      </div>
+      </section>
 
       {a && a.most_bought.length > 0 ? (
-        <div>
-          <div className="mb-1.5 font-display text-xs font-extrabold uppercase tracking-wide text-ink-muted">
-            Most bought
-          </div>
-          <ul className="space-y-1">
-            {a.most_bought.slice(0, 3).map((m) => {
-              const i = names.get(m.slot);
-              return (
-                <li key={m.slot} className="flex items-center gap-2 text-sm">
-                  {i ? <TickerBadge ticker={i.ticker} kind={i.kind} /> : null}
-                  <span className="min-w-0 flex-1 truncate text-ink">
-                    {i?.name ?? `Slot ${m.slot}`}
-                  </span>
-                  <span className="shrink-0 font-mono text-ink-muted">
-                    {m.players} student{m.players === 1 ? "" : "s"}
-                  </span>
-                </li>
-              );
-            })}
+        <section className="pb-3">
+          <PaneHead title="Most bought" />
+          <ul className="px-4">
+            {a.most_bought.slice(0, 3).map((m) => (
+              <TickerLine key={m.slot} instrument={names.get(m.slot)}>
+                {m.players} student{m.players === 1 ? "" : "s"}
+              </TickerLine>
+            ))}
           </ul>
-        </div>
+        </section>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -479,112 +368,71 @@ function RevealedPanel({ model }: { model: HostModel }) {
   const p = model.periods.find((x) => x.round_number === model.round);
   const names = new Map(model.instruments.map((i) => [i.slot, i]));
   const noun = periodNoun(model.cfg.period);
-  if (!p)
+  if (!p) {
     return (
-      <p className="text-center font-editorial text-sm italic text-ink-subtle">
+      <p role="status" className="px-4 py-4 text-[13px] text-ink-muted">
         Loading the results…
       </p>
     );
-  const up = p.movers.filter((m) => m.ret > 0).slice(0, 3);
-  const down = [...p.movers]
-    .filter((m) => m.ret < 0)
-    .sort((a, b) => a.ret - b.ret)
-    .slice(0, 3);
+  }
+  const { up, down } = splitMovers(p);
   const a = model.activity;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <span className="inline-flex animate-stamp items-center gap-2 rounded-xl border-[3px] border-ink bg-brand px-4 py-1.5 font-display text-lg font-black uppercase tracking-tight text-ink shadow-card">
-          {noun} {model.round} is in
-        </span>
-        <div className="flex items-center gap-2 text-sm text-ink-muted">
-          The market <ChangeChip value={p.index_return} />
-        </div>
+    <>
+      <section className="px-4 py-4">
+        <h2 className="text-sm text-ink">
+          {noun} {model.round} results
+        </h2>
+        <p className="mt-2 flex items-baseline justify-between gap-3">
+          <span className="text-[13px] text-ink-muted">The market</span>
+          <Change value={p.index_return} caret className="text-2xl font-semibold" />
+        </p>
         {a ? (
-          <p className="font-editorial text-sm italic text-ink-muted">
-            {a.players_with_orders} of {a.players} traded this{" "}
-            {noun.toLowerCase()}
+          <p className="num mt-1 text-[13px] text-ink-muted">
+            {a.players_with_orders} of {a.players} traded this {noun.toLowerCase()}
           </p>
         ) : null}
-      </div>
+      </section>
 
-      {up.length + down.length > 0 ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <MoverList title="Biggest risers" rows={up} names={names} />
-          <MoverList title="Biggest fallers" rows={down} names={names} />
-        </div>
+      {up.length > 0 ? (
+        <section className="pb-3">
+          <PaneHead title="Biggest risers" />
+          <ul className="px-4">
+            {up.map((m) => (
+              <TickerLine key={m.slot} instrument={names.get(m.slot)}>
+                <Change value={m.ret} className="font-medium" />
+              </TickerLine>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {down.length > 0 ? (
+        <section className="pb-3">
+          <PaneHead title="Biggest fallers" />
+          <ul className="px-4">
+            {down.map((m) => (
+              <TickerLine key={m.slot} instrument={names.get(m.slot)}>
+                <Change value={m.ret} className="font-medium" />
+              </TickerLine>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       {model.cfg.headlines && p.headlines.length > 0 ? (
-        <div>
-          <div className="mb-1.5 flex items-center gap-1.5 font-display text-xs font-extrabold uppercase tracking-wide text-ink-muted">
-            <Newspaper /> In the news
-          </div>
-          <ul className="space-y-1.5">
+        <section className="pb-4">
+          <PaneHead title="In the news" />
+          <ul className="space-y-3 px-4">
             {p.headlines.slice(0, 3).map((h, k) => (
-              <li key={k} className="text-sm text-ink">
-                <span className="font-mono text-xs text-ink-subtle">
-                  {formatGameMonth(h.y, h.m)}
-                </span>{" "}
+              <li key={k} className="text-[13px] leading-5 text-ink">
+                <span className="num block text-xs text-ink-subtle">{formatGameMonth(h.y, h.m)}</span>
                 {h.text}
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
-    </div>
-  );
-}
-
-function MoverList({
-  title,
-  rows,
-  names,
-}: {
-  title: string;
-  rows: { slot: number; ret: number }[];
-  names: Map<
-    number,
-    { ticker: string; name: string; kind: "equity" | "index_fund" }
-  >;
-}) {
-  if (rows.length === 0) return null;
-  return (
-    <div>
-      <div className="mb-1.5 font-display text-xs font-extrabold uppercase tracking-wide text-ink-muted">
-        {title}
-      </div>
-      <ul className="space-y-1">
-        {rows.map((m) => {
-          const i = names.get(m.slot);
-          return (
-            <li key={m.slot} className="flex items-center gap-2 text-sm">
-              {i ? <TickerBadge ticker={i.ticker} kind={i.kind} /> : null}
-              <span className="min-w-0 flex-1 truncate text-ink">
-                {i?.name}
-              </span>
-              <ChangeChip value={m.ret} size="sm" />
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
-/** Fills as students place their first order this round. */
-function Meter({ value, total }: { value: number; total: number }) {
-  const pct = total > 0 ? Math.min(value / total, 1) * 100 : 0;
-  return (
-    <div className="mx-auto mt-3 h-4 w-full max-w-xs overflow-hidden rounded-full border-2 border-ink bg-paper-2 shadow-card">
-      <div
-        className="h-full rounded-r-full border-ink bg-gain transition-[width] duration-500 ease-out"
-        style={{
-          width: `${pct}%`,
-          borderRightWidth: pct > 0 && pct < 100 ? 2 : 0,
-        }}
-      />
-    </div>
+    </>
   );
 }

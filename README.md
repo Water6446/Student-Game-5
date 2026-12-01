@@ -17,7 +17,7 @@ their results in an account.
 
 | Doc | What's in it |
 | --- | --- |
-| [DESIGN.md](./DESIGN.md) | The "Academy Arcade" design system every screen follows |
+| [DESIGN.md](./DESIGN.md) | The "Academy Arcade" design system, and the paper trading game's own look (§12) |
 | [MECHANICS.md](./MECHANICS.md) | How every game number works (luck, Sharpe, returns, ρ, fees, the index fund) |
 | [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) | Supabase CLI workflow, dashboard setup, the launch checklist |
 | [docs/ACCOUNTS.md](./docs/ACCOUNTS.md) | How accounts work, the security rules behind them, hosting limits |

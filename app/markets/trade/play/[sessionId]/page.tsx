@@ -8,8 +8,7 @@ import { usePlayers } from "@/components/use-players";
 import { useRound } from "@/components/use-round";
 import { useDocumentTitle } from "@/components/use-document-title";
 import { ConnectionBanner } from "@/components/ConnectionBanner";
-import { StatusPage } from "@/components/StatusPage";
-import { PageSkeleton } from "@/components/ui";
+import { DeskSkeleton, DeskStatus } from "@/components/markets/DeskStates";
 import { TradingPlay } from "@/components/markets/student/TradingPlay";
 import { sessionTabTitle } from "@/lib/game/session-format";
 import { isTrading } from "@/lib/game/types";
@@ -63,13 +62,12 @@ export default function TradePlayPage({ params }: { params: { sessionId: string 
   }, []);
 
   if (other || authLoading || loading || myId === undefined || (session && myId && !me && !seenMe && grace)) {
-    return <PageSkeleton label="Loading your game" width="max-w-md" />;
+    return <DeskSkeleton label="Loading your game" layout="workspace" />;
   }
 
   if (session && seenMe && !me) {
     return (
-      <StatusPage
-        eyebrow="Student"
+      <DeskStatus
         title="You were removed from this game"
         body="The host took you off the roster. If that's a mistake, ask them."
         primary={{ label: "Home", href: "/" }}
@@ -79,12 +77,11 @@ export default function TradePlayPage({ params }: { params: { sessionId: string 
 
   if (!session || !me) {
     return (
-      <StatusPage
-        eyebrow="Student"
+      <DeskStatus
         title="You haven't joined this game"
         body={
           session
-            ? "Join with the code on the projector — it takes a name and a second."
+            ? "Join with the code on the projector. All you need is a name."
             : "This game may have ended and been removed, or the link is incomplete."
         }
         primary={{ label: "Go to the join screen", href: session ? `/join?code=${session.join_code}` : "/join" }}

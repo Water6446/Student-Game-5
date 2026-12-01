@@ -65,10 +65,51 @@ export function gameLabel(startYear: number, day: DayKey): GameLabel {
 
 const MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+const yearText = (y: number) => `Year ${y < 0 ? `−${-y}` : y}`;
+
 /** "Year 3 · Mar 14", "Year −2 · Jun 3" (a true minus sign, like every signed figure). */
 export function formatGameDate(label: GameLabel): string {
   const [, y, m, d] = label;
-  return `Year ${y < 0 ? `−${-y}` : y} · ${MONTH_ABBR[m - 1]} ${d}`;
+  return `${yearText(y)} · ${MONTH_ABBR[m - 1]} ${d}`;
+}
+
+export interface TimeTick {
+  /** the game day it marks */
+  x: number;
+  text: string;
+}
+
+/**
+ * The marks along a price chart's time axis, at most `max`: years over a long
+ * span, months over a shorter one (a January reads as its year), and single
+ * days under two months. Months and years mark their first trading day.
+ */
+export function timeTicks(days: readonly GameLabel[], max = 6): TimeTick[] {
+  if (days.length < 2 || max < 1) return [];
+  const span = days[days.length - 1][0] - days[0][0];
+  if (span <= 62) {
+    const step = Math.max(1, Math.ceil((days.length - 1) / max));
+    const out: TimeTick[] = [];
+    for (let i = step; i < days.length; i += step) {
+      const [x, , m, d] = days[i];
+      out.push({ x, text: `${MONTH_ABBR[m - 1]} ${d}` });
+    }
+    return out;
+  }
+  const starts = (unit: (d: GameLabel) => string) =>
+    days.filter((d, i) => i > 0 && unit(days[i - 1]) !== unit(d));
+  if (span <= 800) {
+    const months = starts((d) => `${d[1]}.${d[2]}`);
+    for (const step of [1, 2, 3, 6]) {
+      const kept = months.filter((d) => (d[2] - 1) % step === 0);
+      if (kept.length <= max) {
+        return kept.map((d) => ({ x: d[0], text: d[2] === 1 ? yearText(d[1]) : MONTH_ABBR[d[2] - 1] }));
+      }
+    }
+  }
+  const years = starts((d) => String(d[1]));
+  const step = Math.max(1, Math.ceil(years.length / max));
+  return years.filter((_, i) => i % step === 0).map((d) => ({ x: d[0], text: yearText(d[1]) }));
 }
 
 /** "Year 3 · Mar" (a month without a day, for headlines). */
@@ -87,6 +128,11 @@ const NOUN: Record<TradingPeriod, string> = {
 /** What one round is called: "Quarter", "Year" … */
 export function periodNoun(period: TradingPeriod): string {
   return NOUN[period];
+}
+
+/** A round's short name for a chart or a tight column: "Q4", "Y2", "W11". */
+export function periodCode(period: TradingPeriod, round: number): string {
+  return `${NOUN[period][0]}${round}`;
 }
 
 const PLURAL: Record<TradingPeriod, string> = {

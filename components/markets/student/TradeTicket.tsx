@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Button, ChipButton, Field, NumberField, Segmented, Toggle } from "@/components/ui";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { clsx } from "@/components/clsx";
 import { AlertTriangle, Clock, Hourglass, X } from "@/components/icons";
 import { useToast } from "@/components/Toast";
-import { TickerBadge } from "@/components/markets/parts";
+import { Btn, DeskInput, DeskSelect, IconBtn, Notice, Row, Switcher } from "@/components/markets/ui";
+import { trapTab } from "@/components/markets/trap-focus";
 import { useCountdown } from "@/components/markets/use-countdown";
 import { centsText, orderSummary, priceText, SIDE_TEXT, sharesText, TYPE_TEXT } from "@/lib/markets/format";
 import { formatCountdown, periodNoun } from "@/lib/markets/clock";
@@ -21,11 +22,18 @@ import {
   type OrderDraft,
   type RiskWarning,
 } from "@/lib/markets/trading/orders";
-import { decisionContext } from "@/lib/markets/trading/context";
+import { decisionContext, type ScreenLayout } from "@/lib/markets/trading/context";
 import { confirmationMatches, cooldownEndsAt, needsReview } from "@/lib/research/friction";
 import { pendingClose, ticketSides } from "@/lib/markets/trading/view";
 import type { TradingActions, TradingModel } from "./model";
-import type { TicketRequest } from "./TradingApp";
+import { capitalize, closedReason, newOrderRef } from "./shared";
+
+export interface TicketRequest {
+  slot: number;
+  side: OrderSide;
+  /** where the ticket was opened from, for the research log */
+  from: "stock" | "position" | "market";
+}
 
 const TYPES: OrderType[] = ["market", "limit", "stop", "stop_limit"];
 const CHIPS = [0.25, 0.5, 1] as const;
@@ -39,44 +47,60 @@ function parse(text: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function newRef(): string {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
 /**
- * The order ticket, a bottom sheet: side, order type, amount in dollars or
- * shares, limit/stop prices and how long the order lasts, with a live estimate
- * and the exact reason the server would refuse it (lib/markets/trading/orders.ts
- * mirrors place_order). The friction knobs decide the amount chips, the
- * review screen, the typed confirmation, the risk warning before a short sale
- * or a margin buy, and the wait between orders (a rule place_order enforces;
- * the ticket only counts it down). Every step is logged, and the placed order
- * carries the decision context (what the student could see when they placed it).
+ * The order form, the same on every screen: side, order type, amount in
+ * dollars or shares, limit/stop prices and how long the order lasts, with a
+ * live estimate and the exact reason the server would refuse it
+ * (lib/markets/trading/orders.ts mirrors place_order). The friction knobs
+ * decide the amount chips, the review screen, the typed confirmation, the risk
+ * warning before a short sale or a margin buy, and the wait between orders (a
+ * rule place_order enforces; the ticket only counts it down). Every step is
+ * logged, and the placed order carries the decision context (what the student
+ * could see when they placed it).
+ *
+ * `opens` says when the ticket counts as OPENED in the research log:
+ *   mount  a sheet: the tap that brought it up
+ *   use    the desk's, which is always on screen: the student's first click or
+ *          keystroke in it. Looking at a stock must not log a ticket.
+ * From then until it goes away without an order, it is an abandoned ticket.
  */
-export function TradeTicket({
+function TicketForm({
   request,
+  layout,
+  opens,
   model,
   actions,
-  onClose,
+  disabledReason = null,
+  onPlaced,
+  onReset,
+  onSide,
 }: {
   request: TicketRequest;
+  layout: ScreenLayout;
+  opens: "mount" | "use";
   model: TradingModel;
   actions: TradingActions;
-  onClose: () => void;
+  /** shown in place of a working form */
+  disabledReason?: string | null;
+  onPlaced: () => void;
+  /** offers Clear once the ticket is in use */
+  onReset?: () => void;
+  onSide?: (side: OrderSide) => void;
 }) {
   const { cfg, knobs, account } = model;
   const toast = useToast();
+  const uid = useId();
   const listing = model.listings.find((l) => l.slot === request.slot);
   const last = listing?.quote?.last ?? 0;
   const position = model.positions.find((p) => p.slot === request.slot);
   const qty = position?.quantity ?? 0;
   const sides = ticketSides(qty, cfg.shorting_enabled);
 
-  const [side, setSide] = useState<OrderSide>(sides.includes(request.side) ? request.side : sides[0]);
+  const [pickedSide, setSide] = useState<OrderSide>(request.side);
+  // A position can open or close under a docked ticket and change its sides.
+  const side = sides.includes(pickedSide) ? pickedSide : sides[0];
   const [type, setType] = useState<OrderType>("market");
-  const [mode, setMode] = useState<"dollars" | "shares">(opening(request.side) ? "dollars" : "shares");
+  const [mode, setMode] = useState<"dollars" | "shares">(opening(side) ? "dollars" : "shares");
   const [amountText, setAmountText] = useState("");
   const [limitText, setLimitText] = useState("");
   const [stopText, setStopText] = useState("");
@@ -89,8 +113,13 @@ export function TradeTicket({
   const coolSecs = useCountdown(cooldownEndsAt(model.lastOrderAt, knobs.cooldown_seconds)) ?? 0;
   const cooling = coolSecs > 0;
 
-  // research log: when the ticket opened, what changed, how it ended
-  const openedAt = useRef(Date.now());
+  const onSideRef = useRef(onSide);
+  onSideRef.current = onSide;
+  useEffect(() => onSideRef.current?.(side), [side]);
+
+  // ---- research log: when the ticket opened, what changed, how it ended ----------
+  const [inUse, setInUse] = useState(false);
+  const openedAt = useRef<number | null>(null);
   const reviewAt = useRef<number | null>(null);
   const confirmAt = useRef<number | null>(null);
   const riskAt = useRef<number | null>(null);
@@ -98,35 +127,43 @@ export function TradeTicket({
   const coolLogged = useRef(false);
   const chips = useRef<string[]>([]);
   const placed = useRef(false);
-  const stageRef = useRef(stage);
-  stageRef.current = stage;
-  const amountRef = useRef(amountText);
-  amountRef.current = amountText;
-  const clientRef = useRef(newRef());
+  const live = useRef({ stage, side, amountText, log: actions.log });
+  live.current = { stage, side, amountText, log: actions.log };
+  const clientRef = useRef(newOrderRef());
+
+  const { slot, from } = request;
+  const begin = useCallback(() => {
+    if (openedAt.current != null) return;
+    openedAt.current = Date.now();
+    live.current.log("ticket_open", { slot, side: live.current.side, from, layout });
+    setInUse(true);
+  }, [slot, from, layout]);
   useEffect(() => {
-    actions.log("ticket_open", { slot: request.slot, side: request.side, from: request.from });
-    const started = openedAt.current;
+    if (opens === "mount") begin();
     return () => {
-      if (!placed.current) {
-        actions.log("ticket_abandon", {
-          slot: request.slot,
-          stage: stageRef.current,
-          ms: Date.now() - started,
-          had_amount: amountRef.current.trim() !== "",
-        });
-      }
+      const started = openedAt.current;
+      openedAt.current = null;
+      if (started == null || placed.current) return;
+      live.current.log("ticket_abandon", {
+        slot,
+        stage: live.current.stage,
+        ms: Date.now() - started,
+        had_amount: live.current.amountText.trim() !== "",
+      });
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [opens, begin, slot]);
+  const beginOnUse = opens === "use" && !disabledReason ? begin : undefined;
+
   const change = (field: string, value: unknown) => actions.log("ticket_change", { field, value });
   useEffect(() => {
-    // not while this ticket's own order is going in: that order started the wait
-    if (cooling && !coolLogged.current && !busy && !placed.current) {
+    // Not while this ticket's own order is going in (that order started the
+    // wait), and not until the student has tried to use it.
+    if (inUse && cooling && !coolLogged.current && !busy && !placed.current) {
       coolLogged.current = true;
       actions.log("cooldown_blocked", { slot: request.slot, seconds: coolSecs, where: "ticket" });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cooling]);
+  }, [cooling, inUse]);
 
   // ---- the draft and what the server would say about it -------------------------
   const amount = parse(amountText);
@@ -134,7 +171,11 @@ export function TradeTicket({
   const stop = type === "stop" || type === "stop_limit" ? parse(stopText) : null;
   const dollars = type === "market" && mode === "dollars";
   const params = marginParams(cfg);
-  const marks = { lmv: account.longValue, smv: account.shortValue, equity: account.cash + account.longValue - account.shortValue };
+  const marks = {
+    lmv: account.longValue,
+    smv: account.shortValue,
+    equity: account.cash + account.longValue - account.shortValue,
+  };
   const closingSide = side === "sell" || side === "buy_to_cover";
   const pending = closingSide && last > 0 ? pendingClose(model.orders, request.slot, side, last) : 0;
   const held = side === "sell" ? Math.max(qty, 0) : side === "buy_to_cover" ? Math.max(-qty, 0) : 0;
@@ -203,13 +244,23 @@ export function TradeTicket({
     },
     ticker,
   );
-  const tradingOpen = model.phase === "open";
+  const tradingOpen = model.phase === "open" && !disabledReason;
   const canSubmit = tradingOpen && check?.ok === true && !busy && !cooling;
   const review = needsReview(knobs);
   const risk = knobs.risk_disclosure
     ? riskWarning(side, buyish(side) ? estTotal : null, account.cash, cfg.margin_enabled)
     : null;
   const confirmed = !knobs.typed_confirmation || confirmationMatches(confirmText, amount);
+  const noun = periodNoun(cfg.period).toLowerCase();
+
+  // A new stage replaces the button that led to it, so focus moves to the stage.
+  const stageBox = useRef<HTMLDivElement>(null);
+  const lastStage = useRef(stage);
+  useEffect(() => {
+    if (lastStage.current === stage) return;
+    lastStage.current = stage;
+    stageBox.current?.focus({ preventScroll: true });
+  }, [stage]);
 
   // edit -> (risk warning) -> (review, with the typed confirmation) -> placed
   function advance() {
@@ -236,7 +287,6 @@ export function TradeTicket({
       actions.log("confirm_shown", { slot: request.slot });
     }
   }
-  const noun = periodNoun(cfg.period).toLowerCase();
 
   async function place() {
     if (!check?.ok || cooling || (stage === "review" && !confirmed)) return;
@@ -248,7 +298,8 @@ export function TradeTicket({
     const me = model.standings?.find((r) => r.is_me);
     const context = decisionContext({
       from: request.from,
-      ticketMs: Date.now() - openedAt.current,
+      layout,
+      ticketMs: openedAt.current != null ? Date.now() - openedAt.current : null,
       reviewMs: reviewAt.current ? Date.now() - reviewAt.current : null,
       chips: chips.current,
       mode: dollars ? "dollars" : "shares",
@@ -284,55 +335,383 @@ export function TradeTicket({
       },
       context,
     );
-    setBusy(false);
     if (err) {
+      setBusy(false);
       actions.log("order_failed", { slot: request.slot, reason: err.slice(0, 200) });
       setError(err);
       setStage("edit");
       // a corrected order is a new order
-      clientRef.current = newRef();
+      clientRef.current = newOrderRef();
       return;
     }
     placed.current = true;
     actions.log("order_placed", { slot: request.slot, side, type });
     toast(`Order placed: ${summary}`);
-    onClose();
+    setBusy(false);
+    onPlaced();
   }
 
-  // ---- the sheet: focus in, Escape out, Tab stays inside ----------------------------
+  if (!listing) return null;
+
+  const estimate: [string, string][] = [
+    [type === "market" ? "Estimated price" : "Price", priceText(estPrice)],
+    ...(dollars && estShares != null ? ([["Estimated shares", sharesText(estShares)]] as [string, string][]) : []),
+    ...(cfg.commission > 0 ? ([["Commission", centsText(cfg.commission)]] as [string, string][]) : []),
+  ];
+  const totalLabel = buyish(side) ? "Estimated cost" : "Estimated proceeds";
+  const after: [string, string] | null =
+    bpAfter != null
+      ? ["Buying power after", centsText(bpAfter)]
+      : closingSide && estShares != null
+        ? ["Shares left after", sharesText(Math.max(0, available - estShares))]
+        : null;
+  const cta = buyish(side) ? "buy" : "sell";
+  const lasts = type !== "market" && gtc ? "Until it fills or you cancel it" : `This ${noun} only`;
+
+  return (
+    <div
+      ref={stageBox}
+      tabIndex={-1}
+      className="outline-none"
+      // clicks and typing only: scrolling past it by touch, or tabbing
+      // through it, is not using it
+      onInputCapture={beginOnUse}
+      onClickCapture={beginOnUse}
+    >
+      {stage === "edit" ? (
+        <fieldset disabled={disabledReason != null} className="min-w-0 space-y-3 px-4 pb-4 pt-3">
+          <legend className="sr-only">Order for {listing.name}</legend>
+          {sides.length > 1 ? (
+            <Switcher
+              label="Order side"
+              value={side}
+              onChange={(s) => {
+                setSide(s);
+                setMode(opening(s) && type === "market" ? "dollars" : "shares");
+                setAmountText("");
+                change("side", s);
+              }}
+              options={sides.map((s) => ({ value: s, label: SIDE_TEXT[s], tone: buyish(s) ? "gain" : "loss" }))}
+            />
+          ) : null}
+
+          <TicketLine label="Order type" htmlFor={`${uid}-type`}>
+            <DeskSelect
+              id={`${uid}-type`}
+              value={type}
+              disabled={disabledReason != null}
+              onChange={(e) => {
+                const t = e.target.value as OrderType;
+                setType(t);
+                if (t !== "market" && mode === "dollars") {
+                  setMode("shares");
+                  setAmountText("");
+                }
+                change("type", t);
+              }}
+            >
+              {TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {TYPE_TEXT[t]}
+                </option>
+              ))}
+            </DeskSelect>
+          </TicketLine>
+
+          {type === "market" ? (
+            <TicketLine label={buyish(side) ? "Buy in" : "Sell in"}>
+              <Switcher
+                label="Enter the amount in"
+                value={mode}
+                onChange={(m) => {
+                  setMode(m);
+                  setAmountText("");
+                  change("mode", m);
+                }}
+                options={[
+                  { value: "dollars", label: "Dollars" },
+                  { value: "shares", label: "Shares" },
+                ]}
+              />
+            </TicketLine>
+          ) : null}
+
+          <TicketLine label={dollars ? "Amount" : "Shares"} htmlFor={`${uid}-amount`}>
+            <DeskInput
+              id={`${uid}-amount`}
+              type="number"
+              figures
+              prefix={dollars ? "$" : undefined}
+              inputMode="decimal"
+              min={0}
+              step="any"
+              autoComplete="off"
+              value={amountText}
+              placeholder="0"
+              onChange={(e) => setAmountText(e.target.value)}
+              aria-describedby={`${uid}-estimate`}
+            />
+          </TicketLine>
+
+          {knobs.amount_chips && chipBase > 0 ? (
+            <div role="group" aria-label="Amount shortcuts" className="grid grid-cols-3 gap-1.5">
+              {CHIPS.map((f) => (
+                <Btn key={f} variant="quiet" size="sm" onClick={() => pickChip(f)}>
+                  {f === 1 ? (closingSide ? "All" : "Max") : `${f * 100}%`}
+                </Btn>
+              ))}
+            </div>
+          ) : null}
+
+          {type === "stop" || type === "stop_limit" ? (
+            <TicketLine
+              label="Stop price"
+              htmlFor={`${uid}-stop`}
+              hint={buyish(side) ? "Triggers if it rises to this" : "Triggers if it falls to this"}
+              hintId={`${uid}-stop-hint`}
+            >
+              <DeskInput
+                id={`${uid}-stop`}
+                aria-describedby={`${uid}-stop-hint`}
+                type="number"
+                figures
+                prefix="$"
+                inputMode="decimal"
+                step="any"
+                min={0}
+                autoComplete="off"
+                value={stopText}
+                placeholder={last.toFixed(2)}
+                onChange={(e) => setStopText(e.target.value)}
+              />
+            </TicketLine>
+          ) : null}
+          {type === "limit" || type === "stop_limit" ? (
+            <TicketLine
+              label="Limit price"
+              htmlFor={`${uid}-limit`}
+              hint={buyish(side) ? "Pays this or less" : "Gets this or more"}
+              hintId={`${uid}-limit-hint`}
+            >
+              <DeskInput
+                id={`${uid}-limit`}
+                aria-describedby={`${uid}-limit-hint`}
+                type="number"
+                figures
+                prefix="$"
+                inputMode="decimal"
+                step="any"
+                min={0}
+                autoComplete="off"
+                value={limitText}
+                placeholder={last.toFixed(2)}
+                onChange={(e) => setLimitText(e.target.value)}
+              />
+            </TicketLine>
+          ) : null}
+          {type !== "market" ? (
+            <TicketLine label="Good for" htmlFor={`${uid}-tif`}>
+              <DeskSelect
+                id={`${uid}-tif`}
+                value={gtc ? "gtc" : "round"}
+                disabled={disabledReason != null}
+                onChange={(e) => {
+                  const v = e.target.value === "gtc";
+                  setGtc(v);
+                  change("gtc", v);
+                }}
+              >
+                <option value="round">This {noun}</option>
+                <option value="gtc">Until cancelled</option>
+              </DeskSelect>
+            </TicketLine>
+          ) : null}
+
+          <dl id={`${uid}-estimate`} className="border-t-hair border-line pt-2">
+            {estimate.map(([k, v]) => (
+              <Row key={k} label={k}>
+                {v}
+              </Row>
+            ))}
+            <Row label={totalLabel} strong>
+              {estTotal != null ? centsText(estTotal) : "—"}
+            </Row>
+            {after ? <Row label={after[0]}>{after[1]}</Row> : null}
+          </dl>
+
+          {check && !check.ok ? <Problem>{capitalize(check.reason)}</Problem> : null}
+          {error ? <Problem>{capitalize(error)}</Problem> : null}
+          {disabledReason ? (
+            <Notice>{disabledReason}</Notice>
+          ) : !tradingOpen ? (
+            <Problem>Trading is closed for this {noun}.</Problem>
+          ) : null}
+          {cooling ? <CooldownNote secs={coolSecs} /> : null}
+
+          <Btn variant={cta} size="lg" className="w-full" disabled={!canSubmit} onClick={advance}>
+            {busy ? "Placing…" : review ? "Review order" : "Place order"}
+          </Btn>
+          <p className="text-center text-xs text-ink-muted">
+            {closingSide ? (
+              <>
+                <span className="num font-semibold text-ink">{sharesText(available)}</span> shares available to{" "}
+                {side === "sell" ? "sell" : "cover"}
+              </>
+            ) : (
+              <>
+                <span className="num font-semibold text-ink">{centsText(account.buyingPower)}</span> buying power
+              </>
+            )}
+          </p>
+          <p className="text-center text-xs text-ink-subtle">
+            {type === "market"
+              ? `Fills at the start of the ${noun}, at the last close plus half the spread.`
+              : `Fills during the ${noun} if the price reaches it.`}
+          </p>
+          {inUse && onReset ? (
+            <Btn variant="ghost" size="sm" className="w-full" disabled={busy} onClick={onReset}>
+              Clear
+            </Btn>
+          ) : null}
+        </fieldset>
+      ) : stage === "risk" && risk ? (
+        <div className="space-y-3 px-4 pb-4 pt-3">
+          <Notice tone="warn" title={RISK_TEXT[risk].title}>
+            <p className="mt-1">{RISK_TEXT[risk].body}</p>
+          </Notice>
+          <OrderLine summary={summary} />
+          {cooling ? <CooldownNote secs={coolSecs} /> : null}
+          <Btn
+            size="lg"
+            className="w-full"
+            disabled={!canSubmit}
+            onClick={() => {
+              const ms = riskAt.current ? Date.now() - riskAt.current : 0;
+              riskDone.current = { kind: risk, ms };
+              actions.log("risk_accepted", { slot: request.slot, kind: risk, ms });
+              toReviewOrPlace();
+            }}
+          >
+            {busy ? "Placing…" : "I understand, continue"}
+          </Btn>
+          <Btn
+            variant="outline"
+            size="lg"
+            className="w-full"
+            disabled={busy}
+            onClick={() => {
+              actions.log("risk_declined", {
+                slot: request.slot,
+                kind: risk,
+                ms: riskAt.current ? Date.now() - riskAt.current : null,
+              });
+              setStage("edit");
+            }}
+          >
+            Go back
+          </Btn>
+        </div>
+      ) : (
+        <div className="space-y-3 px-4 pb-4 pt-3">
+          <OrderLine summary={summary} />
+          <dl className="border-t-hair border-line pt-2">
+            <Row label="Good for">{lasts}</Row>
+            <Row label="Estimated price">{priceText(estPrice)}</Row>
+            {estShares != null ? <Row label="Shares">{sharesText(estShares)}</Row> : null}
+            {cfg.commission > 0 ? <Row label="Commission">{centsText(cfg.commission)}</Row> : null}
+            {estTotal != null ? (
+              <Row label={totalLabel} strong>
+                {centsText(estTotal)}
+              </Row>
+            ) : null}
+            {bpAfter != null ? <Row label="Buying power after">{centsText(bpAfter)}</Row> : null}
+          </dl>
+          {knobs.typed_confirmation ? (
+            <div>
+              <label htmlFor={`${uid}-confirm`} className="mb-1.5 block text-[13px] font-medium text-ink">
+                {dollars ? "Type the dollar amount again to confirm" : "Type the number of shares again to confirm"}
+              </label>
+              <DeskInput
+                id={`${uid}-confirm`}
+                type="number"
+                figures
+                prefix={dollars ? "$" : undefined}
+                inputMode="decimal"
+                step="any"
+                min={0}
+                autoComplete="off"
+                value={confirmText}
+                placeholder="0"
+                onChange={(e) => setConfirmText(e.target.value)}
+              />
+            </div>
+          ) : null}
+          {!tradingOpen ? <Problem>Trading is closed for this {noun}.</Problem> : null}
+          {cooling ? <CooldownNote secs={coolSecs} /> : null}
+          <Btn variant={cta} size="lg" className="w-full" disabled={!canSubmit || !confirmed} onClick={place}>
+            {busy ? "Placing…" : "Place order"}
+          </Btn>
+          <Btn
+            variant="outline"
+            size="lg"
+            className="w-full"
+            disabled={busy}
+            onClick={() => {
+              setStage("edit");
+              const ms = reviewAt.current ? Date.now() - reviewAt.current : null;
+              actions.log("ticket_back", { slot: request.slot, ms });
+              if (knobs.typed_confirmation) {
+                actions.log("confirm_declined", { slot: request.slot, typed: confirmText.trim() !== "", ms });
+              }
+            }}
+          >
+            Edit
+          </Btn>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The phone's ticket: a bottom sheet, opened by Buy or Sell. Focus goes in,
+ * Escape closes it, and Tab stays inside.
+ */
+export function TicketSheet({
+  request,
+  model,
+  actions,
+  onClose,
+}: {
+  request: TicketRequest;
+  model: TradingModel;
+  actions: TradingActions;
+  onClose: () => void;
+}) {
+  const listing = model.listings.find((l) => l.slot === request.slot);
+  const secs = useCountdown(model.phase === "open" ? model.closesAt : null);
+  const [side, setSide] = useState<OrderSide>(request.side);
   const sheet = useRef<HTMLElement>(null);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     sheet.current?.focus();
     return () => opener?.focus?.();
   }, []);
+
   function onKeyDown(e: KeyboardEvent<HTMLElement>) {
     if (e.key === "Escape") {
       e.stopPropagation();
       onClose();
       return;
     }
-    if (e.key !== "Tab" || !sheet.current) return;
-    const items = sheet.current.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    );
-    if (items.length === 0) return;
-    const firstEl = items[0];
-    const lastEl = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === firstEl) {
-      e.preventDefault();
-      lastEl.focus();
-    } else if (!e.shiftKey && document.activeElement === lastEl) {
-      e.preventDefault();
-      firstEl.focus();
-    }
+    trapTab(e, sheet.current);
   }
 
   if (!listing) return null;
 
   return (
     <div data-trade-ticket className="fixed inset-0 z-50 flex items-end justify-center">
-      <div aria-hidden="true" className="absolute inset-0 animate-fade-in bg-ink/45" onClick={onClose} />
+      <div aria-hidden="true" className="absolute inset-0 animate-fade-in bg-black/50" onClick={onClose} />
       <section
         ref={sheet}
         role="dialog"
@@ -340,286 +719,139 @@ export function TradeTicket({
         aria-labelledby="ticket-title"
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        className="relative max-h-[92dvh] w-full max-w-md animate-sheet-up overflow-y-auto rounded-t-3xl border-2 border-b-0 border-ink bg-surface pb-[env(safe-area-inset-bottom)] shadow-lift outline-none"
+        className="relative max-h-[92dvh] w-full max-w-md animate-sheet-up overflow-y-auto rounded-t-2xl bg-surface pb-[env(safe-area-inset-bottom)] shadow-[var(--desk-float)] outline-none"
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b-2 border-ink/10 bg-surface px-5 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <TickerBadge ticker={listing.ticker} kind={listing.kind} />
-            <h2 id="ticket-title" className="truncate font-display text-lg font-extrabold uppercase tracking-tight text-ink">
-              {SIDE_TEXT[side]}
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b-hair border-line bg-surface py-1.5 pl-4 pr-2">
+          <div className="min-w-0">
+            <h2 id="ticket-title" className="truncate text-base text-ink">
+              {SIDE_TEXT[side]} {listing.ticker}
             </h2>
+            <p className="truncate text-xs text-ink-muted">
+              {listing.name} · last close <span className="num">{priceText(listing.quote?.last)}</span>
+            </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1">
             {secs != null ? (
-              <span className={secs <= 10 ? "font-mono text-sm font-bold text-loss" : "font-mono text-sm font-bold text-ink-muted"}>
-                <Clock className="mr-1 inline" aria-hidden="true" />
+              <span
+                className={clsx(
+                  "num inline-flex items-center gap-1 text-[13px] font-semibold",
+                  secs <= 10 ? "text-loss" : "text-ink-muted",
+                )}
+              >
+                <Clock aria-hidden="true" />
                 {formatCountdown(secs)}
               </span>
             ) : null}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close the order ticket"
-              className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-xl text-ink transition hover:bg-ink/[0.06]"
-            >
+            <IconBtn label="Close the order ticket" onClick={onClose}>
               <X />
-            </button>
+            </IconBtn>
           </div>
         </div>
-
-        {stage === "edit" ? (
-          <div className="space-y-4 px-5 pb-5 pt-4">
-            <p className="text-sm text-ink-muted">
-              {listing.name} · last close <span className="font-mono font-bold text-ink">{priceText(last)}</span>
-              {closingSide ? (
-                <>
-                  {" "}
-                  · you can {side === "sell" ? "sell" : "cover"}{" "}
-                  <span className="font-mono font-bold text-ink">{sharesText(available)}</span>
-                </>
-              ) : null}
-            </p>
-
-            {sides.length > 1 ? (
-              <Segmented
-                label="Order side"
-                className="w-full"
-                value={side}
-                onChange={(s) => {
-                  setSide(s);
-                  setMode(opening(s) && type === "market" ? "dollars" : "shares");
-                  setAmountText("");
-                  change("side", s);
-                }}
-                options={sides.map((s) => ({ value: s, label: SIDE_TEXT[s] }))}
-              />
-            ) : null}
-
-            <div role="group" aria-label="Order type" className="grid grid-cols-4 gap-2">
-              {TYPES.map((t) => (
-                <ChipButton
-                  key={t}
-                  active={type === t}
-                  className="px-1 text-xs"
-                  onClick={() => {
-                    setType(t);
-                    if (t !== "market" && mode === "dollars") {
-                      setMode("shares");
-                      setAmountText("");
-                    }
-                    change("type", t);
-                  }}
-                >
-                  {TYPE_TEXT[t]}
-                </ChipButton>
-              ))}
-            </div>
-
-            <div className="flex items-end gap-3">
-              <div className="min-w-0 flex-1">
-                <Field label={dollars ? "Amount" : "Shares"}>
-                  <NumberField
-                    prefix={dollars ? "$" : undefined}
-                    inputMode="decimal"
-                    min={0}
-                    step="any"
-                    value={amountText}
-                    placeholder="0"
-                    onChange={(e) => setAmountText(e.target.value)}
-                    aria-describedby="ticket-estimate"
-                  />
-                </Field>
-              </div>
-              {type === "market" ? (
-                <Segmented
-                  label="Enter the amount in"
-                  value={mode}
-                  onChange={(m) => {
-                    setMode(m);
-                    setAmountText("");
-                    change("mode", m);
-                  }}
-                  options={[
-                    { value: "dollars", label: "$", ariaLabel: "Dollars" },
-                    { value: "shares", label: "Sh", ariaLabel: "Shares" },
-                  ]}
-                />
-              ) : null}
-            </div>
-
-            {knobs.amount_chips && chipBase > 0 ? (
-              <div className="flex gap-2">
-                {CHIPS.map((f) => (
-                  <ChipButton key={f} onClick={() => pickChip(f)}>
-                    {f === 1 ? (closingSide ? "All" : "Max") : `${f * 100}%`}
-                  </ChipButton>
-                ))}
-              </div>
-            ) : null}
-
-            {type === "limit" || type === "stop_limit" ? (
-              <Field
-                label="Limit price"
-                hint={buyish(side) ? "Pays this price or less" : "Gets this price or more"}
-              >
-                <NumberField prefix="$" inputMode="decimal" step="any" min={0} value={limitText} placeholder={last.toFixed(2)} onChange={(e) => setLimitText(e.target.value)} />
-              </Field>
-            ) : null}
-            {type === "stop" || type === "stop_limit" ? (
-              <Field
-                label="Stop price"
-                hint={buyish(side) ? "Triggers if the price rises to this" : "Triggers if the price falls to this"}
-              >
-                <NumberField prefix="$" inputMode="decimal" step="any" min={0} value={stopText} placeholder={last.toFixed(2)} onChange={(e) => setStopText(e.target.value)} />
-              </Field>
-            ) : null}
-            {type !== "market" ? (
-              <Toggle
-                label="Keep it open in later rounds"
-                checked={gtc}
-                onChange={(v) => {
-                  setGtc(v);
-                  change("gtc", v);
-                }}
-              />
-            ) : null}
-
-            <Estimate
-              id="ticket-estimate"
-              rows={[
-                ["Estimated price", priceText(estPrice)],
-                ...(dollars && estShares != null ? ([["Estimated shares", sharesText(estShares)]] as [string, string][]) : []),
-                ...(estTotal != null
-                  ? ([[buyish(side) ? "Estimated cost" : "Estimated proceeds", centsText(estTotal)]] as [string, string][])
-                  : []),
-                ...(cfg.commission > 0 ? ([["Commission", centsText(cfg.commission)]] as [string, string][]) : []),
-                ...(bpAfter != null ? ([["Buying power after", centsText(bpAfter)]] as [string, string][]) : []),
-                ...(closingSide && estShares != null
-                  ? ([["Shares left after", sharesText(Math.max(0, available - estShares))]] as [string, string][])
-                  : []),
-              ]}
-            />
-
-            {check && !check.ok ? <Problem>{capitalize(check.reason)}</Problem> : null}
-            {error ? <Problem>{capitalize(error)}</Problem> : null}
-            {!tradingOpen ? <Problem>Trading is closed for this {noun}.</Problem> : null}
-
-            <p className="text-xs text-ink-subtle">
-              {type === "market"
-                ? `Fills at the start of the ${noun}, at the last close plus half the spread.`
-                : `Fills during the ${noun} if the price reaches it.`}
-            </p>
-
-            {cooling ? <CooldownNote secs={coolSecs} /> : null}
-            <Button variant="gold" className="w-full text-lg shadow-pop" disabled={!canSubmit} onClick={advance}>
-              {busy ? "Placing…" : review ? "Review order" : "Place order"}
-            </Button>
-          </div>
-        ) : stage === "risk" && risk ? (
-          <div className="space-y-4 px-5 pb-5 pt-4">
-            <div role="alert" className="rounded-xl border-2 border-ink bg-loss-soft p-4 shadow-card">
-              <div className="flex items-center gap-2 font-display text-lg font-extrabold leading-tight text-ink">
-                <AlertTriangle className="shrink-0 text-loss" aria-hidden="true" />
-                {RISK_TEXT[risk].title}
-              </div>
-              <p className="mt-2 text-sm text-ink">{RISK_TEXT[risk].body}</p>
-            </div>
-            <p className="text-sm text-ink-muted">
-              Your order: <span className="font-bold text-ink">{summary}</span>
-            </p>
-            {cooling ? <CooldownNote secs={coolSecs} /> : null}
-            <Button
-              variant="primary"
-              className="w-full"
-              disabled={!canSubmit}
-              onClick={() => {
-                const ms = riskAt.current ? Date.now() - riskAt.current : 0;
-                riskDone.current = { kind: risk, ms };
-                actions.log("risk_accepted", { slot: request.slot, kind: risk, ms });
-                toReviewOrPlace();
-              }}
-            >
-              {busy ? "Placing…" : "I understand, continue"}
-            </Button>
-            <Button
-              variant="secondary"
-              className="w-full"
-              disabled={busy}
-              onClick={() => {
-                actions.log("risk_declined", {
-                  slot: request.slot,
-                  kind: risk,
-                  ms: riskAt.current ? Date.now() - riskAt.current : null,
-                });
-                setStage("edit");
-              }}
-            >
-              Go back
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-4 px-5 pb-5 pt-4">
-            <div className="rounded-xl border-2 border-ink bg-paper-2 p-4 shadow-card">
-              <div className="font-display text-xs font-extrabold uppercase tracking-wide text-ink-muted">Your order</div>
-              <p className="mt-1 font-display text-xl font-extrabold leading-tight text-ink">{summary}</p>
-              <p className="mt-1 text-sm text-ink-muted">
-                {type === "market" ? "This round only" : gtc ? "Stays open until it fills or you cancel it" : "This round only"}
-              </p>
-            </div>
-            <Estimate
-              rows={[
-                ["Estimated price", priceText(estPrice)],
-                ...(estShares != null ? ([["Shares", sharesText(estShares)]] as [string, string][]) : []),
-                ...(estTotal != null
-                  ? ([[buyish(side) ? "Estimated cost" : "Estimated proceeds", centsText(estTotal)]] as [string, string][])
-                  : []),
-                ...(bpAfter != null ? ([["Buying power after", centsText(bpAfter)]] as [string, string][]) : []),
-              ]}
-            />
-            {knobs.typed_confirmation ? (
-              <Field
-                label={dollars ? "Type the dollar amount again to confirm" : "Type the number of shares again to confirm"}
-              >
-                <NumberField
-                  prefix={dollars ? "$" : undefined}
-                  inputMode="decimal"
-                  step="any"
-                  min={0}
-                  autoComplete="off"
-                  value={confirmText}
-                  placeholder="0"
-                  onChange={(e) => setConfirmText(e.target.value)}
-                />
-              </Field>
-            ) : null}
-            {!tradingOpen ? <Problem>Trading is closed for this {noun}.</Problem> : null}
-            {cooling ? <CooldownNote secs={coolSecs} /> : null}
-            <Button
-              variant="gold"
-              className="w-full text-lg shadow-pop"
-              disabled={!canSubmit || !confirmed}
-              onClick={place}
-            >
-              {busy ? "Placing…" : "Place order"}
-            </Button>
-            <Button
-              variant="secondary"
-              className="w-full"
-              disabled={busy}
-              onClick={() => {
-                setStage("edit");
-                const ms = reviewAt.current ? Date.now() - reviewAt.current : null;
-                actions.log("ticket_back", { slot: request.slot, ms });
-                if (knobs.typed_confirmation) {
-                  actions.log("confirm_declined", { slot: request.slot, typed: confirmText.trim() !== "", ms });
-                }
-              }}
-            >
-              Edit
-            </Button>
-          </div>
-        )}
+        <TicketForm
+          request={request}
+          layout="phone"
+          opens="mount"
+          model={model}
+          actions={actions}
+          onPlaced={onClose}
+          onSide={setSide}
+        />
       </section>
+    </div>
+  );
+}
+
+/**
+ * The desk's ticket: always on screen beside the chart, for whichever
+ * instrument is selected. It starts over after an order, when another
+ * instrument is picked, and when trading opens or closes.
+ */
+export function TicketDock({
+  slot,
+  model,
+  actions,
+}: {
+  slot: number;
+  model: TradingModel;
+  actions: TradingActions;
+}) {
+  const listing = model.listings.find((l) => l.slot === slot);
+  const held = model.positions.find((p) => p.slot === slot)?.quantity ?? 0;
+  const [attempt, setAttempt] = useState(0);
+  const head = useRef<HTMLHeadingElement>(null);
+  const startOver = useCallback(() => {
+    // the button that was pressed is about to go away
+    head.current?.focus({ preventScroll: true });
+    setAttempt((n) => n + 1);
+  }, []);
+  if (!listing) return null;
+  return (
+    <section aria-labelledby="dock-title">
+      <div className="flex min-h-[44px] items-center justify-between gap-3 border-b-hair border-line px-4">
+        <h2 id="dock-title" ref={head} tabIndex={-1} className="truncate text-sm text-ink outline-none">
+          Trade {listing.ticker}
+        </h2>
+        {held !== 0 ? (
+          <span className="num shrink-0 text-xs text-ink-muted">
+            {held < 0 ? "Short" : "You own"} {sharesText(Math.abs(held))}
+          </span>
+        ) : null}
+      </div>
+      <TicketForm
+        key={`${slot}:${model.round}:${model.phase === "open"}:${attempt}`}
+        request={{ slot, side: ticketSides(held, model.cfg.shorting_enabled)[0], from: "stock" }}
+        layout="desk"
+        opens="use"
+        model={model}
+        actions={actions}
+        disabledReason={closedReason(model, slot)}
+        onPlaced={startOver}
+        onReset={startOver}
+      />
+    </section>
+  );
+}
+
+/** A ticket line: the label on the left, its control on the right. */
+function TicketLine({
+  label,
+  htmlFor,
+  hint,
+  hintId,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  hint?: string;
+  hintId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,11rem)] items-center gap-3">
+      <div className="min-w-0">
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="text-[13px] text-ink">
+            {label}
+          </label>
+        ) : (
+          <span className="text-[13px] text-ink">{label}</span>
+        )}
+        {hint ? (
+          <p id={hintId} className="text-xs leading-4 text-ink-subtle">
+            {hint}
+          </p>
+        ) : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function OrderLine({ summary }: { summary: string }) {
+  return (
+    <div className="rounded-lg bg-paper-2 px-3 py-2.5">
+      <div className="text-xs text-ink-muted">Your order</div>
+      <p className="num mt-0.5 text-[15px] font-semibold leading-snug text-ink">{summary}</p>
     </div>
   );
 }
@@ -627,35 +859,18 @@ export function TradeTicket({
 /** The friction profile's wait between orders, counting down (place_order enforces it). */
 function CooldownNote({ secs }: { secs: number }) {
   return (
-    <p className="flex items-center gap-2 rounded-xl border-2 border-ink bg-paper-2 px-3 py-2 text-sm font-semibold text-ink">
+    <p className="flex items-center gap-2 rounded-lg bg-paper-2 px-3 py-2.5 text-[13px] text-ink">
       <Hourglass className="shrink-0" aria-hidden="true" />
       <span>
-        Next order in <span className="font-mono font-bold tabular-nums">{secs} s</span>
+        Next order in <span className="num font-semibold">{secs} s</span>
       </span>
     </p>
   );
 }
 
-function capitalize(s: string): string {
-  return s.length > 0 ? s[0].toUpperCase() + s.slice(1) : s;
-}
-
-function Estimate({ rows, id }: { rows: [string, string][]; id?: string }) {
+function Problem({ children }: { children: ReactNode }) {
   return (
-    <dl id={id} className="divide-y divide-ink/10 rounded-xl border-2 border-ink/15 bg-paper-2/60 px-4">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex items-center justify-between gap-3 py-2 text-sm">
-          <dt className="text-ink-muted">{k}</dt>
-          <dd className="font-mono font-bold text-ink">{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function Problem({ children }: { children: React.ReactNode }) {
-  return (
-    <p role="alert" className="flex items-start gap-2 text-sm font-semibold text-loss">
+    <p role="alert" className="flex items-start gap-2 text-[13px] font-medium text-loss">
       <AlertTriangle className="mt-0.5 shrink-0" aria-hidden="true" />
       <span>{children}</span>
     </p>

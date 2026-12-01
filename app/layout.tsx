@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Archivo, Hanken_Grotesk, Fraunces, JetBrains_Mono } from "next/font/google";
 import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
+import "./desk.css";
 import { COLOR } from "@/lib/design/colors";
 import { siteUrl } from "@/lib/game/db";
 import { Providers } from "@/components/Providers";

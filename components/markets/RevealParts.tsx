@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clsx } from "@/components/clsx";
-import { Button, Skeleton } from "@/components/ui";
-import { AlertTriangle } from "@/components/icons";
 import { TurnoverScatter } from "@/components/markets/TurnoverScatter";
+import { Btn, Notice, Skel } from "@/components/markets/ui";
 import type { TradingReveal } from "@/lib/markets/db";
 import { classPoints, turnoverTakeaway } from "@/lib/markets/trading/reveal";
 
@@ -36,22 +35,23 @@ export function useReveal(load: () => Promise<TradingReveal | null>) {
 /** The reveal's failure state: one line and a retry. */
 export function RevealError({ onRetry, what = "The reveal" }: { onRetry: () => void; what?: string }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border-2 border-loss/40 bg-loss-soft px-4 py-3 text-sm font-semibold text-loss">
-      <AlertTriangle aria-hidden="true" />
-      <span className="flex-1">{what} could not be loaded.</span>
-      <Button variant="secondary" size="sm" onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
+    <Notice tone="error">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <span>{what} could not be loaded.</span>
+        <Btn variant="outline" size="sm" onClick={onRetry}>
+          Try again
+        </Btn>
+      </div>
+    </Notice>
   );
 }
 
 export function RevealSkeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="space-y-2" aria-hidden="true">
-      <Skeleton className="h-5 w-48" />
+    <div role="status" className="space-y-4">
+      <span className="sr-only">Loading…</span>
       {Array.from({ length: rows }, (_, i) => (
-        <Skeleton key={i} className="h-10 w-full" />
+        <Skel key={i} className="h-5 w-full" />
       ))}
     </div>
   );
@@ -60,7 +60,8 @@ export function RevealSkeleton({ rows = 3 }: { rows?: number }) {
 /**
  * The class's turnover against return, with the Barber & Odean verdict under
  * it. Students see anonymous dots with their own marked; the host's control
- * screen adds names as hover titles; the projector uses `size="lg"`.
+ * screen names a dot on hover; the projector uses `size="lg"`. With no
+ * `height` the chart takes the room its container has left.
  */
 export function ClassTurnover({
   reveal,
@@ -77,20 +78,21 @@ export function ClassTurnover({
   const takeaway = turnoverTakeaway(points, reveal.index_return);
   const big = size === "lg";
   return (
-    <div>
+    <div className={clsx(height == null && "flex h-full min-h-0 flex-col")}>
       <TurnoverScatter
         points={points}
         indexReturn={reveal.index_return}
         size={size}
-        height={height ?? (big ? 520 : 260)}
+        height={height}
         showNames={showNames}
         ariaLabel={`Each student's turnover a year against their total return, ${points.length} students. ${takeaway.verdict}`}
+        className={height == null ? "min-h-0 flex-1" : undefined}
       />
-      <p className={clsx("mt-3 font-display font-extrabold text-ink", big ? "text-4xl leading-tight" : "text-base")}>
+      <p className={clsx("font-semibold text-ink", big ? "mt-4 text-4xl leading-tight tracking-tight" : "mt-3 text-base")}>
         {takeaway.verdict}
       </p>
       {takeaway.detail ? (
-        <p className={clsx("mt-1 font-mono text-ink-muted", big ? "text-2xl" : "text-xs")}>{takeaway.detail}</p>
+        <p className={clsx("num text-ink-muted", big ? "mt-2 text-2xl" : "mt-1 text-[13px]")}>{takeaway.detail}</p>
       ) : null}
     </div>
   );

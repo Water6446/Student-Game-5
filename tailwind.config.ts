@@ -18,6 +18,9 @@ const config: Config = {
       borderWidth: {
         // the look relies on chunky ink borders; make plain `border` 2px.
         DEFAULT: "2px",
+        // the trading desk's true hairline (border-hair, border-b-hair,
+        // divide-y-hair): see app/desk.css
+        hair: "1px",
       },
       colors: {
         paper: {
@@ -40,6 +43,9 @@ const config: Config = {
         gain: { DEFAULT: token("--gain"), soft: token("--gain-soft") },
         loss: { DEFAULT: token("--loss"), soft: token("--loss-soft") },
         play: { DEFAULT: token("--play"), soft: token("--play-soft") },
+        // text on a solid gain/loss/play fill: white, or near-black on the
+        // desk's dark theme, where those fills are bright
+        "on-fill": token("--on-fill"),
       },
       boxShadow: {
         // hard ink offset shadows, no blur (Academy Arcade)

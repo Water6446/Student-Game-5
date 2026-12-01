@@ -544,8 +544,12 @@ their 90 s timer and $100,000, and so does **Run again** on them.
   the browser.
 - **Friction knobs** decide how much each order costs in taps, time and
   attention; see "Friction and research" below.
-- **The behaviour log** (research): screen and stock views, chart ranges and
-  scrubs, every ticket step (open, changes, review, back, submit, abandon), order
+- **A market row's small line** covers the same window as the change beside
+  it: the price that change is measured from, then the weekly closes since
+  (`trendOf`). A one-week change has no line to draw, so the row shows the past
+  year in grey. Display only.
+- **The behaviour log** (research): screen and stock views, chart ranges, types
+  and scrubs, every ticket step (open, changes, review, back, submit, abandon), order
   results, the round phases each student saw, reveal views, tab visibility.
   Batches of at most 50 go to `log_behavior_events` every 10 s and when the tab
   hides; the server caps each payload at 2 KB and each player at 30 calls and
@@ -553,6 +557,23 @@ their 90 s timer and $100,000, and so does **Run again** on them.
   carries its decision context (what the student could see: value, buying power,
   position, last price and change, rank, seconds left, time spent in the ticket).
   With research mode on and no consent, nothing is logged.
+- **Which screen it happened on.** From 1024px up students get the desktop
+  workspace, below that the phone app. `screen_view`, `ticket_open` and every
+  order's context carry `layout` (`desk` | `phone`). **The desktop ticket is
+  always in view, so an order takes fewer steps there than on a phone** (no Buy
+  button, no sheet): compare ticket times and abandonment within one layout.
+  - `screen_view.screen`: `home`, `market`, `orders` on a phone; `workspace`
+    (on arrival), `account`, `positions`, `orders`, `standings` on a desktop.
+    `orders_view` and desktop `leaderboard_view` mean that tab was opened.
+  - `stock_view.from`: `market`, `search`, `position` or `orders`. Clicking the
+    stock that is already open logs nothing.
+  - `ticket_open`: on a phone, the sheet opening. On a desktop, the first click
+    or typed input in the ticket; having it in view, tabbing to it or scrolling
+    past it does not count. `ticket_abandon` and the ticket's own
+    `cooldown_blocked` need a ticket opened this way.
+  - `chart_type` (`line` | `candles`, with the stock's slot) is logged when a
+    student switches. `news_view` from the desktop account has `slot: null` and
+    `from: "account"`.
 
 ### Friction and research (0035; [lib/research/](lib/research/))
 
@@ -652,13 +673,14 @@ averages each metric over the students it is defined for.
 - **"N / M have placed an order"** is `get_class_activity`: students with at
   least one order this round (open, filled or cancelled), out of the active
   students. The host's screen polls it every 3 s while trading is open.
-- **The index fund line** on the class wealth chart compounds each period's
-  `index_return` from the starting cash.
+- **The index fund line** on the class account chart compounds each period's
+  `index_return` from the starting cash. The class median there is taken at each
+  period's end and shown as a figure (`classLines`, `medianLine`).
 - **What the projector never shows:** any student's orders or names on the
   turnover chart, the real era or companies before the game ends (the host's
   "Show real dates" is on the control screen only), or "most bought" unless
   the students' own friction knob shows it to them. Its finale, once the game
-  is over, steps through the podium, the real era and companies, and the
+  is over, steps through the final standings, the real era and companies, and the
   class's turnover against return. Confetti on
   the projector's reveal follows the same knob as the students' confetti. With
   per-player arms both follow the standard preset (off).

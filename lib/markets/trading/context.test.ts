@@ -3,6 +3,7 @@ import { decisionContext, quickBuyAmounts } from "./context";
 
 const base = {
   from: "stock",
+  layout: "desk" as const,
   ticketMs: 4200,
   reviewMs: null,
   chips: ["25%", "50%", "Max", "25%", "50%", "Max"],
@@ -26,7 +27,7 @@ const base = {
 describe("the decision context", () => {
   it("says what the student could see, in cents, with the last five chips", () => {
     const c = decisionContext(base);
-    expect(c).toMatchObject({ from: "stock", nlv: 100123.46, cash: 5000, buying_power: 12001, round: 3, rank: 4 });
+    expect(c).toMatchObject({ from: "stock", layout: "desk", nlv: 100123.46, cash: 5000, buying_power: 12001, round: 3, rank: 4 });
     expect(c.chips).toEqual(["50%", "Max", "25%", "50%", "Max"]);
     expect(c).not.toHaveProperty("confirm_ms");
     expect(c).not.toHaveProperty("risk");

@@ -12,17 +12,17 @@
  *   /play/<id>            the student's game screen — no
  *   /host/<id>[/present]  the host's control screen and the projector — no
  *   /host                 the host dashboard — yes
- *   /markets/trade/play/<id>, /markets/trade/host/<id>[/present]
- *                         the paper trading game's screens — no
- *   /markets/trade/preview  the dev-only screen preview — no
+ *   /markets/trade/*      every paper trading screen, setup included — no:
+ *                         they wear the trading desk's look (DESIGN.md §12)
+ *                         and have their own top bar
+ *   /markets              the section's hub — yes
  *   everything else       yes
  */
 export function showsSiteHeader(pathname: string | null | undefined): boolean {
   const p = pathname || "/";
   if (p === "/play" || p.startsWith("/play/")) return false;
   if (/^\/host\/[^/]+/.test(p)) return false;
-  if (/^\/markets\/trade\/(play|host)\/[^/]+/.test(p)) return false;
-  if (p === "/markets/trade/preview") return false;
+  if (p.startsWith("/markets/trade/")) return false;
   return true;
 }
 

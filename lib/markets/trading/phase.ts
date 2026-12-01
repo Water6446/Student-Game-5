@@ -17,6 +17,17 @@ export type TradingPhase =
   | "revealed"
   | "finished";
 
+/**
+ * The round whose market has not played out yet, so where an order placed now
+ * would fill: the current one until it is revealed, then the next. Null once
+ * there is none left.
+ */
+export function upcomingRound(phase: TradingPhase, round: number, total: number): number | null {
+  if (phase === "finished") return null;
+  const next = phase === "lobby" ? 1 : phase === "revealed" ? round + 1 : round;
+  return next >= 1 && next <= total ? next : null;
+}
+
 export function tradingPhase(
   status: SessionStatus,
   roundPhase: RoundPhase,

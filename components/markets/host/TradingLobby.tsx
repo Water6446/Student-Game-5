@@ -1,46 +1,31 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { joinDisplayUrl, joinUrl } from "@/lib/game/db";
 import { COLOR } from "@/lib/design/colors";
-import { tradePresentPath } from "@/lib/markets/routes";
+import { isSimulatedMarket } from "@/lib/markets/trading/config";
 import { roundsLine } from "@/lib/markets/trading/summary";
-import {
-  Banner,
-  Button,
-  Card,
-  SectionTitle,
-  buttonClasses,
-} from "@/components/ui";
-import { ArrowRight, Check, Monitor, Trash, Users } from "@/components/icons";
+import { ArrowRight, Check, Trash } from "@/components/icons";
 import { CondensedList } from "@/components/CondensedList";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/components/Toast";
+import { RoundMeter } from "@/components/markets/RoundMeter";
+import { Btn, Empty, MarketStatus, Notice, PaneHead, Tag } from "@/components/markets/ui";
 import type { HostActions, HostModel } from "./model";
-import { DevDataBanner, RealDates, SettingsDisclosure } from "./parts";
-import { isSimulatedMarket } from "@/lib/markets/trading/config";
+import { DevDataBanner, HostBar, RealDates, SettingsDisclosure } from "./parts";
 
 // The lobby is a live roster, not a ranking: every name stays visible until the
-// list is long enough that ~100 animated chips become a real jank source.
+// list is long enough that ~100 animated rows become a real jank source.
 const LOBBY_CONDENSE = { threshold: 24 };
 
-const ON_INK =
-  "shadow-[3px_3px_0_rgb(var(--brand))] hover:shadow-[4px_4px_0_rgb(var(--brand))]";
-
 /**
- * Before the game: the join panel the room can scan, the roster as it fills,
- * and Start. Below them, the companies the class will trade (by their game
- * names), the session's settings and, for the host only, the real era.
+ * Before the game: the code the room can scan, the roster as it fills, and the
+ * panel with Start (in the place the next action keeps all game). Under Start:
+ * the companies the class will trade (by their game names), the session's
+ * settings and, for the host only, the real era.
  */
-export function TradingLobby({
-  model,
-  actions,
-}: {
-  model: HostModel;
-  actions: HostActions;
-}) {
+export function TradingLobby({ model, actions }: { model: HostModel; actions: HostActions }) {
   const confirm = useConfirm();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -77,155 +62,30 @@ export function TradingLobby({
       toast("Join link copied");
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      toast("Couldn't copy: the link is shown above the button", {
-        tone: "error",
-      });
+      toast("Couldn't copy: the link is shown above the button", { tone: "error" });
     }
   }
 
   const equities = model.instruments.filter((i) => i.kind === "equity");
   const index = model.instruments.find((i) => i.kind === "index_fund");
+  const listed = index ? [index, ...equities] : equities;
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
-      {model.devData ? (
-        <div className="mb-6">
-          <DevDataBanner />
-        </div>
-      ) : null}
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
-        {/* shadow-lift-brand, never shadow-lift: an ink offset under an ink
-            panel shows only as a notch at two corners (DESIGN.md §4). */}
-        <div className="flex animate-pop-in flex-col items-center rounded-2xl border-2 border-ink bg-ink p-6 text-center text-paper-inverse shadow-lift-brand">
-          <p className="font-display text-sm font-extrabold uppercase tracking-[0.2em] text-paper-inverse/70">
-            Game code
-          </p>
-          {/* text-5xl below sm: six 0.9em tiles must fit a 375px phone */}
-          <p className="flex font-mono text-5xl font-black text-paper-inverse sm:text-7xl">
-            {model.joinCode.split("").map((ch, i) => (
-              <span
-                key={i}
-                className="stagger inline-block w-[0.9em] animate-count-pop text-center"
-                style={{ "--i": i + 2 } as React.CSSProperties}
-              >
-                {ch}
-              </span>
-            ))}
-          </p>
-          <div className="my-6 rounded-2xl border-2 border-ink bg-white p-4 shadow-card">
-            <div className="w-[180px] sm:w-[220px]">
-              <QRCodeSVG
-                value={link}
-                size={220}
-                fgColor={COLOR.ink}
-                className="h-auto w-full"
-              />
-            </div>
-          </div>
-          <p className="break-all font-editorial italic text-paper-inverse/75">
-            join at {joinDisplayUrl()}
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <Button
-              variant="secondary"
-              onClick={copyLink}
-              className={`min-w-[9.5rem] ${ON_INK}`}
-            >
-              {copied ? (
-                <>
-                  <Check /> Copied
-                </>
-              ) : (
-                "Copy link"
-              )}
-            </Button>
-            <Link
-              href={tradePresentPath(model.sessionId)}
-              target="_blank"
-              className={buttonClasses("secondary", "md", ON_INK)}
-              title="Open the projector view in a new tab"
-            >
-              <Monitor /> Present
-            </Link>
-          </div>
-        </div>
+    <div className="flex min-h-dvh flex-col lg:h-[calc(100dvh-var(--desk-top,0px))] lg:min-h-[600px]">
+      <HostBar sessionId={model.sessionId} joinCode={model.joinCode} title={model.title}>
+        <RoundMeter cfg={cfg} round={0} phase="lobby" className="shrink-0" />
+        <MarketStatus phase="lobby" secs={null} className="ml-2 hidden sm:inline-flex" />
+      </HostBar>
+      {model.devData ? <DevDataBanner /> : null}
 
-        <Card className="flex flex-col">
-          <SectionTitle
-            action={
-              <span
-                key={players.length}
-                className="flex animate-count-pop items-center gap-2 rounded-full border-2 border-ink bg-play-soft px-3 py-1 font-mono text-2xl font-bold text-ink shadow-card"
-                aria-label={`${players.length} joined`}
-              >
-                <Users className="text-[0.8em] text-ink-muted" />
-                {players.length}
-              </span>
-            }
-          >
-            Players joined
-          </SectionTitle>
-
-          {players.length === 0 ? (
-            <div className="mt-4 flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-ink/30 px-4 py-10 text-center">
-              <span className="flex gap-1.5" aria-hidden="true">
-                {[0, 1, 2].map((i) => (
-                  <span
-                    key={i}
-                    className="h-2.5 w-2.5 animate-pulse-soft rounded-full bg-ink-muted"
-                    style={{ animationDelay: `${i * 0.25}s` }}
-                  />
-                ))}
-              </span>
-              <p className="font-editorial italic text-ink-muted">
-                Waiting for players: share the code or the QR.
-              </p>
-            </div>
-          ) : (
-            <CondensedList
-              items={players}
-              keyOf={(p) => p.id}
-              as="ul"
-              options={LOBBY_CONDENSE}
-              moreNoun="players"
-              className="mt-4 flex max-h-[42vh] flex-1 flex-wrap content-start gap-2 overflow-y-auto p-1"
-              gapClassName="font-editorial text-sm italic text-ink-muted hover:text-ink"
-              toggleClassName="mt-2 font-editorial text-sm italic text-ink-muted hover:text-ink"
-              renderItem={(p, i) => (
-                <li
-                  className={`flex max-w-full animate-pop-in items-center gap-1 rounded-full border-2 border-ink py-1 pl-3.5 pr-1.5 font-semibold text-ink shadow-card ${
-                    [
-                      "bg-brand-soft",
-                      "bg-play-soft",
-                      "bg-gain-soft",
-                      "bg-surface",
-                    ][i % 4]
-                  }`}
-                >
-                  <span className="min-w-0 truncate">{p.display_name}</span>
-                  {actions.manage ? (
-                    actions.manage(p)
-                  ) : (
-                    <span className="w-2" />
-                  )}
-                </li>
-              )}
-            />
-          )}
-
-          {error ? (
-            <div className="mt-4">
-              <Banner kind="error">{error}</Banner>
-            </div>
-          ) : null}
-
-          <div className="mt-6">
-            {/* The headline "start" CTA is gold (DESIGN.md §7). */}
-            <Button
-              variant="gold"
+      <div className="grid gap-px bg-line lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_344px] xl:grid-cols-[minmax(0,1fr)_384px]">
+        <aside aria-label="Start the game" className="pane-scroll flex flex-col bg-surface lg:order-last lg:min-h-0">
+          <div className="sticky top-0 z-10 border-b-hair border-line bg-surface p-4">
+            <Btn
+              size="lg"
               onClick={() => run(actions.start)}
               disabled={busy || players.length === 0}
-              className="w-full text-lg shadow-pop"
+              className="w-full"
             >
               {busy ? (
                 "Starting…"
@@ -234,83 +94,128 @@ export function TradingLobby({
                   Start the game <ArrowRight />
                 </>
               )}
-            </Button>
-            <p className="mt-2 text-center font-editorial text-sm italic text-ink-muted">
+            </Btn>
+            <p className="mt-2 text-center text-xs text-ink-subtle">
               {players.length === 0
                 ? "Needs at least one player to start."
                 : `${roundsLine(cfg)} · late joiners ${
-                    cfg.allow_late_join
-                      ? "can still get in"
-                      : "are locked out once it starts"
+                    cfg.allow_late_join ? "can still get in" : "are locked out once it starts"
                   }`}
             </p>
-            <div className="mt-3 flex justify-center">
-              <Button
+            {error ? (
+              <Notice tone="error" className="mt-3">
+                {error}
+              </Notice>
+            ) : null}
+          </div>
+
+          <div className="divide-y-hair divide-line lg:border-b-hair lg:border-line">
+            <section className="pb-3">
+              <PaneHead
+                title="The market"
+                count={`${equities.length} companies${index ? " and an index fund" : ""}`}
+                info={
+                  isSimulatedMarket(cfg)
+                    ? "The names students trade under, in a simulated market."
+                    : "The game names students trade under. The real companies are revealed when the game ends."
+                }
+              />
+              <ul className="pane-scroll max-h-72 px-4 lg:max-h-[38vh]">
+                {listed.map((i) => (
+                  <li key={i.slot} className="flex min-h-[30px] items-center gap-3 text-[13px]">
+                    <span className="w-12 shrink-0 font-semibold text-ink">{i.ticker}</span>
+                    <span className="min-w-0 flex-1 truncate text-ink">{i.name}</span>
+                    {i.kind === "index_fund" ? (
+                      <Tag tone="info">Index fund</Tag>
+                    ) : (
+                      <span className="max-w-[8rem] shrink-0 truncate text-xs text-ink-subtle">{i.sector}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <SettingsDisclosure cfg={cfg} knobs={model.knobs} conditions={model.conditions} />
+            {isSimulatedMarket(cfg) ? null : (
+              <RealDates loadTruth={actions.loadTruth} instruments={model.instruments} />
+            )}
+            <div className="flex justify-end px-2 py-2">
+              <Btn
                 variant="ghost"
                 size="sm"
                 onClick={deleteSession}
                 disabled={busy}
-                className="text-loss hover:bg-loss-soft hover:text-loss"
+                className="!text-loss hover:bg-loss-soft"
               >
                 <Trash /> Delete session
-              </Button>
+              </Btn>
             </div>
           </div>
-        </Card>
-      </div>
+        </aside>
 
-      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card>
-          <SectionTitle
-            info={
-              isSimulatedMarket(cfg)
-                ? "The names students trade under, in a simulated market."
-                : "The game names students trade under. The real companies are revealed when the game ends."
-            }
-            infoLabel="About the market"
+        <main className="grid min-w-0 gap-px lg:min-h-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+          <h1 className="sr-only">Waiting to start</h1>
+          <section
+            aria-label="How to join"
+            className="flex flex-col items-center justify-center bg-surface px-4 py-6 text-center lg:min-h-0 lg:overflow-y-auto"
           >
-            The market
-          </SectionTitle>
-          <p className="mt-1 text-sm text-ink-muted">
-            {equities.length} companies{index ? " and an index fund" : ""}
-          </p>
-          <ul className="mt-3 flex max-h-72 flex-wrap gap-1.5 overflow-y-auto p-0.5">
-            {index ? (
-              <li className="flex items-center gap-1.5 rounded-lg border-2 border-ink bg-play-soft px-2 py-1 text-sm font-semibold text-ink">
-                <span className="font-mono text-xs font-extrabold">
-                  {index.ticker}
-                </span>
-                {index.name}
-              </li>
-            ) : null}
-            {equities.map((i) => (
-              <li
-                key={i.slot}
-                className="flex items-center gap-1.5 rounded-lg border-2 border-ink bg-surface px-2 py-1 text-sm text-ink"
-                title={`${i.name} · ${i.sector}`}
+            <p className="text-sm text-ink-muted">Game code</p>
+            <p className="num mt-1 text-5xl font-semibold tracking-[0.08em] text-ink sm:text-6xl xl:text-7xl">
+              {model.joinCode}
+            </p>
+            {/* dark on white in both themes, or phones cannot read it */}
+            <div className="my-5 rounded-xl border-hair border-line bg-white p-4">
+              <QRCodeSVG value={link} size={240} fgColor={COLOR.ink} className="h-auto w-[180px] xl:w-[240px]" />
+            </div>
+            <p className="break-all text-base text-ink">
+              Join at <span className="font-semibold">{joinDisplayUrl()}</span>
+            </p>
+            <Btn variant="outline" onClick={copyLink} className="mt-4 min-w-[9rem]">
+              {copied ? (
+                <>
+                  <Check /> Copied
+                </>
+              ) : (
+                "Copy link"
+              )}
+            </Btn>
+          </section>
+
+          <section aria-label="Players joined" className="flex min-h-0 flex-col bg-surface">
+            <div className="flex items-baseline justify-between gap-3 px-4 pb-3 pt-4">
+              <h2 className="text-sm text-ink">Players joined</h2>
+              <span
+                key={players.length}
+                className="num animate-fade-in text-3xl font-semibold text-ink"
+                aria-label={`${players.length} joined`}
               >
-                <span className="font-mono text-xs font-extrabold">
-                  {i.ticker}
-                </span>
-                <span className="max-w-[10rem] truncate">{i.name}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-        <div className="space-y-4">
-          <SettingsDisclosure
-            cfg={cfg}
-            knobs={model.knobs}
-            conditions={model.conditions}
-          />
-          {isSimulatedMarket(cfg) ? null : (
-            <RealDates
-              loadTruth={actions.loadTruth}
-              instruments={model.instruments}
-            />
-          )}
-        </div>
+                {players.length}
+              </span>
+            </div>
+            <div className="pane-scroll min-h-0 flex-1 border-t-hair border-line">
+              {players.length === 0 ? (
+                <Empty className="h-full min-h-[10rem]">Waiting for players: share the code or the QR.</Empty>
+              ) : (
+                <CondensedList
+                  items={players}
+                  keyOf={(p) => p.id}
+                  as="ul"
+                  options={LOBBY_CONDENSE}
+                  moreNoun="players"
+                  className="sm:grid sm:grid-cols-2"
+                  gapClassName="text-[13px] font-semibold text-ink-muted hover:text-ink"
+                  toggleClassName="m-2 text-[13px] font-semibold text-ink-muted hover:text-ink"
+                  renderItem={(p) => (
+                    <li className="flex min-h-[44px] min-w-0 animate-fade-in items-center justify-between gap-1 border-b-hair border-line pl-4 pr-2 text-sm font-medium text-ink">
+                      <span className="min-w-0 truncate">{p.display_name}</span>
+                      {actions.manage ? actions.manage(p) : null}
+                    </li>
+                  )}
+                />
+              )}
+            </div>
+          </section>
+        </main>
       </div>
-    </main>
+    </div>
   );
 }

@@ -1,62 +1,118 @@
-import { ChangeChip, ClockChip, TickerBadge } from "@/components/markets/parts";
-import { Sparkline } from "@/components/markets/Sparkline";
+import { Figtree } from "next/font/google";
+import { clsx } from "@/components/clsx";
+import { DeskMark } from "@/components/markets/AppBar";
+import { Change, MarketStatus } from "@/components/markets/ui";
 import { MARKETS_PAGE } from "@/lib/marketing/content";
 
+// The replica wears the trading desk's look (DESIGN.md §12) on its own element,
+// so it needs the desk's typeface here too. Not preloaded: it is decoration.
+const desk = Figtree({ subsets: ["latin"], variable: "--font-desk", display: "swap", preload: false });
+
 /**
- * A static replica of the student's market list, built from the same parts and
- * classes as components/markets/student/MarketList.tsx (the index fund's card
- * above the list of companies) so it shows the real thing. An illustration:
- * hidden from screen readers, which get the caption. Used by the /markets hub
- * and the homepage's Markets band.
+ * A static replica of the student's trading desk, built from its own parts and
+ * theme: the market on the left, the chosen stock's chart on the right, with
+ * the hatched stretch still to be played. An illustration: hidden from screen
+ * readers, which get the caption. The frame is the site's; the inside is the
+ * desk's. Used by the /markets hub and the homepage's Markets band.
  */
 export function MarketsPreview() {
   const p = MARKETS_PAGE.preview;
   return (
-    <figure className="mx-auto w-full max-w-sm">
-      <div aria-hidden="true" className="overflow-hidden rounded-2xl border-2 border-ink bg-paper shadow-card">
-        <div className="flex items-center justify-between gap-3 border-b-2 border-ink bg-surface px-4 py-2.5">
-          <span className="font-display text-base font-black uppercase tracking-tight text-ink">{p.title}</span>
-          <ClockChip tone="open">{p.clock}</ClockChip>
-        </div>
-
-        <div className="space-y-3 p-3">
-          <div className="rounded-2xl border-2 border-ink bg-play-soft p-3.5 shadow-card">
-            <span className="flex items-center gap-2.5">
-              <TickerBadge ticker={p.index.ticker} kind="index_fund" />
-              <span className="min-w-0">
-                <span className="block font-display text-sm font-extrabold uppercase leading-tight tracking-tight text-ink">
-                  {p.index.name}
-                </span>
-                <span className="block text-xs text-ink-muted">{p.index.about}</span>
-              </span>
+    <figure className="mx-auto w-full max-w-lg">
+      <div aria-hidden="true" className="overflow-hidden rounded-2xl border-2 border-ink shadow-card">
+        <div className={clsx("desk bg-surface font-sans text-ink", desk.variable)}>
+          <div className="flex h-12 items-center justify-between gap-3 border-b-hair border-line px-3">
+            <span className="flex min-w-0 items-center gap-2">
+              <DeskMark className="!h-6 !w-6" />
+              <span className="truncate text-sm font-semibold tracking-tight">{p.title}</span>
             </span>
-            <span className="mt-3 flex items-center gap-3">
-              <Sparkline values={[...p.index.spark]} className="h-10 w-auto flex-1" />
-              <span className="flex shrink-0 flex-col items-end gap-1">
-                <span className="font-mono text-base font-bold text-ink">{p.index.price}</span>
-                <ChangeChip value={p.index.change} size="sm" />
-              </span>
-            </span>
+            <MarketStatus phase="open" secs={null} />
           </div>
 
-          <ul className="divide-y-2 divide-ink/10 overflow-hidden rounded-2xl border-2 border-ink bg-surface">
-            {p.rows.map((r) => (
-              <li key={r.ticker} className="flex min-h-[60px] items-center gap-2.5 px-4 py-2.5">
-                <span className="min-w-0 flex-1">
-                  <span className="block font-mono text-sm font-extrabold tracking-wide text-ink">{r.ticker}</span>
-                  <span className="block truncate text-xs text-ink-muted">{r.name}</span>
-                </span>
-                <Sparkline values={[...r.spark]} className="w-14" />
-                <span className="flex w-[5.25rem] shrink-0 flex-col items-end gap-1">
-                  <span className="font-mono text-sm font-bold text-ink">{r.price}</span>
-                  <ChangeChip value={r.change} size="sm" />
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div className="grid grid-cols-[7.25rem_minmax(0,1fr)] sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+            <ul className="divide-y-hair divide-line border-r-hair border-line">
+              {p.rows.map((r) => (
+                <li
+                  key={r.ticker}
+                  className={clsx(
+                    "flex h-[58px] items-center justify-between gap-2 px-3",
+                    r.ticker === p.open.ticker && "bg-play-soft shadow-[inset_3px_0_0_rgb(var(--play))]",
+                  )}
+                >
+                  <span className="text-[13px] font-semibold">{r.ticker}</span>
+                  <span className="flex flex-col items-end">
+                    <span className="num hidden text-[13px] font-semibold leading-5 sm:block">{r.price}</span>
+                    <Change value={r.change} className="text-xs font-medium" />
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex min-w-0 flex-col p-3 sm:p-4">
+              <span className="truncate text-[13px] text-ink-muted">{p.open.name}</span>
+              <span className="num mt-0.5 text-[26px] font-semibold leading-tight tracking-tight">{p.open.price}</span>
+              <span className="text-xs text-ink-muted">
+                <Change value={p.open.change} caret className="font-semibold" /> {p.open.span}
+              </span>
+              <Line values={p.open.chart} />
+              <span className="num mt-2 flex justify-between text-[11px] text-ink-subtle">
+                <span>{p.open.from}</span>
+                <span>{p.open.to}</span>
+                <span className="w-[14%] text-center font-semibold text-ink">{p.open.ahead}</span>
+              </span>
+            </div>
+          </div>
         </div>
       </div>
       <figcaption className="mt-3 text-center text-sm text-ink-muted">{p.caption}</figcaption>
     </figure>
+  );
+}
+
+/** The chart's line over its dotted baseline, and the hatched period ahead. */
+function Line({ values }: { values: readonly number[] }) {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const y = (v: number) => 6 + (1 - (v - lo) / (hi - lo)) * 88;
+  const line = values.map((v, i) => `${((i / (values.length - 1)) * 100).toFixed(2)},${y(v).toFixed(2)}`).join(" ");
+  const end = y(values[values.length - 1]);
+  return (
+    <span className="mt-3 flex min-h-[120px] flex-1">
+      <span className="relative block min-w-0 flex-1">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full text-gain">
+          <polygon points={`0,100 ${line} 100,100`} fill="currentColor" fillOpacity={0.08} />
+          <line
+            x1={0}
+            x2={100}
+            y1={y(values[0])}
+            y2={y(values[0])}
+            className="stroke-ink-subtle"
+            strokeDasharray="1 4"
+            strokeLinecap="round"
+            strokeWidth={1.5}
+            vectorEffect="non-scaling-stroke"
+          />
+          <polyline
+            points={line}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <span
+          className="absolute right-0 h-3 w-3 -translate-y-1/2 translate-x-1/2 rounded-full border-2 border-surface bg-gain"
+          style={{ top: `${end}%` }}
+        />
+      </span>
+      <span
+        className="block w-[14%] border-l-hair border-dashed border-line-strong"
+        style={{
+          backgroundImage: "repeating-linear-gradient(135deg, rgb(var(--line)) 0 1px, transparent 1px 6px)",
+        }}
+      />
+    </span>
   );
 }
