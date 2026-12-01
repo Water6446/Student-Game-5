@@ -115,7 +115,7 @@ describe("positionViews", () => {
 });
 
 describe("accountView", () => {
-  const cfg = TRADING_DEFAULTS;
+  const cfg = { ...TRADING_DEFAULTS, starting_wealth: 100_000 }; // the golden game's cash
   const account = { cash: 100421.952466, nlv: 100290.952466, frozen: false, sharpe: null, max_drawdown: 0.01 };
   const positions = [pos(1, 20, 1004.166667), pos(2, -50, -999)];
 

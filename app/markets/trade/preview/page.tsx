@@ -29,7 +29,8 @@ const PHASES = new Set<TradingPhase>([
  *   /markets/trade/preview?view=setup|student|host|present&phase=open&round=3
  * The student view also takes &friction=low|standard|high and &research=1
  * (research mode, starting at the consent screen).
- * Every view takes &market=simulated (a game on the simulated market, 0037).
+ * Every view but setup takes &market=simulated (a game on the simulated
+ * market, 0037) and &timer=1 (a timed game; the default has no timer).
  */
 export default function TradingPreviewPage({
   searchParams,
@@ -41,6 +42,7 @@ export default function TradingPreviewPage({
     friction?: string;
     research?: string;
     market?: string;
+    timer?: string;
   };
 }) {
   if (process.env.NODE_ENV === "production") notFound();
@@ -55,6 +57,7 @@ export default function TradingPreviewPage({
     : "standard";
   const research = searchParams.research === "1";
   const simulated = searchParams.market === "simulated";
+  const timed = searchParams.timer === "1";
   const view = ["host", "present", "setup"].includes(searchParams.view ?? "")
     ? searchParams.view
     : "student";
@@ -64,20 +67,22 @@ export default function TradingPreviewPage({
         <SetupPreview />
       ) : view === "student" ? (
         <TradingPreview
-          key={`${friction}-${research}-${simulated}`}
+          key={`${friction}-${research}-${simulated}-${timed}`}
           phase={phase}
           round={round}
           friction={friction}
           research={research}
           simulated={simulated}
+          timed={timed}
         />
       ) : (
         <HostPreview
-          key={`${view}-${phase}-${round}-${simulated}`}
+          key={`${view}-${phase}-${round}-${simulated}-${timed}`}
           view={view as "host" | "present"}
           phase={phase}
           round={round}
           simulated={simulated}
+          timed={timed}
         />
       )}
     </ClientOnly>

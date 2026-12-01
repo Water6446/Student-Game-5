@@ -11,6 +11,7 @@ import {
   windowLength,
 } from "@/lib/markets/clock";
 import {
+  DEFAULT_TIMER_SECONDS,
   TRADING_DEFAULTS,
   tradingConfigProblems,
   type MarketData,
@@ -118,15 +119,17 @@ function initialText(): Record<NumKey, string> {
   ] as NumKey[]) {
     out[k] = shown(k, TRADING_DEFAULTS[k]);
   }
+  // the default is no timer (0); this is what the box holds once it is on
+  out.round_seconds = String(DEFAULT_TIMER_SECONDS);
   return out;
 }
 
 /**
- * The paper trading setup: what a round covers, how many, and how long the
- * class gets to trade, on screen; everything else behind "Advanced", summed up
- * in plain words while it is closed. Validation mirrors create_trading_session
- * (lib/markets/trading/config.ts), and the server is still the authority: it
- * also checks the market data covers the chosen era.
+ * The paper trading setup: what a round covers and how many, on screen;
+ * everything else behind "Advanced" (the optional round timer included),
+ * summed up in plain words while it is closed. Validation mirrors
+ * create_trading_session (lib/markets/trading/config.ts), and the server is
+ * still the authority: it also checks the market data covers the chosen era.
  */
 export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
   const router = useRouter();
@@ -134,6 +137,7 @@ export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
   const [label, setLabel] = useState("");
   const [period, setPeriod] = useState<TradingPeriod>(TRADING_DEFAULTS.period);
   const [text, setText] = useState(initialText);
+  const [timed, setTimed] = useState(TRADING_DEFAULTS.round_seconds > 0);
   const [flags, setFlags] = useState({
     margin_enabled: TRADING_DEFAULTS.margin_enabled,
     shorting_enabled: TRADING_DEFAULTS.shorting_enabled,
@@ -218,7 +222,8 @@ export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
     ...(market ? { market_data: market } : {}),
     period,
     num_rounds: num("num_rounds"),
-    round_seconds: num("round_seconds"),
+    // 0 means no timer, so a typed 0 is out of range rather than "off"
+    round_seconds: timed ? num("round_seconds") || NaN : 0,
     starting_wealth: num("starting_wealth"),
     universe_size: num("universe_size"),
     initial_margin: num("initial_margin"),
@@ -250,8 +255,7 @@ export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
     !(Number.isInteger(yearNum) && yearNum >= 1900 && yearNum < 2100);
   // A problem hidden in a closed Advanced section must still say where it is.
   const hiddenProblem =
-    !advanced &&
-    problems.some((p) => !["num_rounds", "round_seconds"].includes(p.field));
+    !advanced && problems.some((p) => p.field !== "num_rounds");
 
   const rounds = num("num_rounds");
   const noun = periodNoun(period);
@@ -344,7 +348,7 @@ export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:max-w-[16rem]">
           <Field
             label={`Number of ${periodPlural(period)}`}
             hint={
@@ -360,20 +364,6 @@ export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
               max={100}
               inputMode="numeric"
               onChange={setNum("num_rounds")}
-            />
-          </Field>
-          <Field
-            label="Trading time each round"
-            hint="You can add time during a round"
-            error={errorFor("round_seconds")}
-          >
-            <NumberField
-              suffix="s"
-              value={text.round_seconds}
-              min={30}
-              max={600}
-              inputMode="numeric"
-              onChange={setNum("round_seconds")}
             />
           </Field>
         </div>
@@ -429,6 +419,36 @@ export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
                 />
               </Field>
             </div>
+          </Group>
+
+          <Group title="Timer">
+            <Toggle
+              label="Limit the trading time each round"
+              checked={timed}
+              onChange={setTimed}
+            />
+            {timed ? (
+              <div className="mt-4 sm:max-w-[16rem]">
+                <Field
+                  label="Trading time each round"
+                  hint="You can add time during a round"
+                  error={errorFor("round_seconds")}
+                >
+                  <NumberField
+                    suffix="s"
+                    value={text.round_seconds}
+                    min={30}
+                    max={600}
+                    inputMode="numeric"
+                    onChange={setNum("round_seconds")}
+                  />
+                </Field>
+              </div>
+            ) : (
+              <p className="mt-2 text-sm text-ink-muted">
+                Trading stays open until you close the round.
+              </p>
+            )}
           </Group>
 
           <Group title="Margin">

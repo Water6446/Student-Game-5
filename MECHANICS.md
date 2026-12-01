@@ -469,9 +469,13 @@ Mar 14", `gameCalendar` in reveal.ts); the projector's second finale screen is
   `get_period_replay`) stops at the last revealed day: the end of the latest
   revealed round, or the last trading day before Year 1 in the lobby. The host
   is held to the same line.
-- **Trading window.** A round opens with `rounds.closes_at` = now + 90 s (host
-  sets 30–600 s; `extend_round` adds time). Orders and cancels are refused after
-  it; the host then locks and reveals.
+- **Trading window.** By default there is no timer (`round_seconds` = 0):
+  `rounds.closes_at` is null and trading stays open until the host locks the
+  round. A host can turn one on in Advanced setup (30–600 s, starting at 90).
+  Then a round opens with `closes_at` = now + `round_seconds`, `extend_round`
+  adds time, and orders and cancels are refused after it; the host still locks
+  and reveals. `extend_round` refuses a round with no timer, so it can never
+  start a countdown (0038).
 
 ### What students see
 
@@ -517,10 +521,13 @@ accepted only if free ≥ that reserve
 - **Frozen accounts** (value at or below zero) may only close positions.
 - Every fill is re-checked against the account when the engine runs it.
 
-Defaults: $100,000, 0.10% spread, $0 commission, margin on (50% initial, 25%
-long / 30% short maintenance), shorting on (0.3%/yr borrow fee), margin loans
-at T-bill + 5%. All host-adjustable (`_trading_config_defaults`, mirrored by
-[lib/markets/trading/config.ts](lib/markets/trading/config.ts)).
+Defaults: $10,000, no timer, 0.10% spread, $0 commission, margin on (50%
+initial, 25% long / 30% short maintenance), shorting on (0.3%/yr borrow fee),
+margin loans at T-bill + 5%. All host-adjustable (`_trading_config_defaults`
+in 0038, mirrored by
+[lib/markets/trading/config.ts](lib/markets/trading/config.ts)). A session
+stores its whole config when it is created, so games made before 0038 keep
+their 90 s timer and $100,000, and so does **Run again** on them.
 
 ### The student's screens (display only; [lib/markets/trading/view.ts](lib/markets/trading/view.ts))
 
@@ -655,9 +662,10 @@ averages each metric over the students it is defined for.
   class's turnover against return. Confetti on
   the projector's reveal follows the same knob as the students' confetti. With
   per-player arms both follow the standard preset (off).
-- **The clock:** when it runs out the server refuses new orders; nothing
-  reveals until the host presses the button. Adding 30 s after it ran out
-  reopens trading from now.
+- **The clock** (timed games only): when it runs out the server refuses new
+  orders; nothing reveals until the host presses the button. Adding 30 s after
+  it ran out reopens trading from now. With no timer, no screen shows a clock
+  or "+30 seconds".
 - **Run again** (dashboard) creates a new session with the same settings and a
   new hidden era: the era lives only in the server's secrets, so even a
   host-picked Year 1 is not carried over. The universe size asked for is the

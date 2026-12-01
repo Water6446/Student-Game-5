@@ -31,11 +31,13 @@ export function HostPreview({
   phase,
   round,
   simulated = false,
+  timed = false,
 }: {
   view: "host" | "present";
   phase: TradingPhase;
   round: number;
   simulated?: boolean;
+  timed?: boolean;
 }) {
   const router = useRouter();
   const r = Math.min(Math.max(round, 1), PREVIEW_ROUNDS);
@@ -50,12 +52,15 @@ export function HostPreview({
   const current =
     phase === "lobby" ? 0 : phase === "finished" ? PREVIEW_ROUNDS : r;
   const world = useMemo(() => previewWorld(revealed, null), [revealed]);
+  // "closed" is the time running out, or the host's lock when there is no timer
   const roundStatus =
-    phase === "open" || phase === "closed"
+    phase === "open" || (phase === "closed" && timed)
       ? "open"
-      : phase === "lobby"
-        ? null
-        : "revealed";
+      : phase === "closed"
+        ? "locked"
+        : phase === "lobby"
+          ? null
+          : "revealed";
   const cls = useMemo(
     () => previewClass(world, revealed, current, roundStatus),
     [world, revealed, current, roundStatus],
@@ -63,28 +68,24 @@ export function HostPreview({
   const [closesAt, setClosesAt] = useState(() =>
     new Date(Date.now() + (phase === "closed" ? -1000 : 75_000)).toISOString(),
   );
-  const secs = useCountdown(
-    phase === "open" || phase === "closed" ? closesAt : null,
-  );
+  const deadline =
+    timed && (phase === "open" || phase === "closed") ? closesAt : null;
+  const secs = useCountdown(deadline);
   const status: SessionStatus =
     phase === "lobby" ? "lobby" : phase === "finished" ? "finished" : "active";
   // the clock runs out here too, and added time opens trading again
   const shownPhase: TradingPhase =
-    phase === "open" || phase === "closed"
-      ? secs === 0
-        ? "closed"
-        : "open"
-      : phase;
+    deadline == null ? phase : secs === 0 ? "closed" : "open";
 
   const model: HostModel = {
     sessionId: "preview-session",
     joinCode: "PRV8TX",
     title: "Preview",
     status,
-    cfg: previewConfig(simulated),
+    cfg: previewConfig(simulated, timed),
     phase: shownPhase,
     round: current,
-    closesAt: phase === "open" || phase === "closed" ? closesAt : null,
+    closesAt: deadline,
     secondsLeft: secs,
     roundStatus,
     settling: false,

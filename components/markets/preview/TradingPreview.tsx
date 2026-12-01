@@ -31,12 +31,14 @@ export function TradingPreview({
   friction = "standard",
   research = false,
   simulated = false,
+  timed = false,
 }: {
   phase: TradingPhase;
   round: number;
   friction?: FrictionProfile;
   research?: boolean;
   simulated?: boolean;
+  timed?: boolean;
 }) {
   const r = Math.min(Math.max(round, 1), PREVIEW_ROUNDS);
   const revealed =
@@ -75,7 +77,10 @@ export function TradingPreview({
     () => listingsOf(world.instruments, world.snapshot),
     [world],
   );
-  const cfg = useMemo(() => previewConfig(simulated), [simulated]);
+  const cfg = useMemo(
+    () => previewConfig(simulated, timed),
+    [simulated, timed],
+  );
   const account = accountView(
     world.account,
     world.positions,
@@ -89,7 +94,8 @@ export function TradingPreview({
     cfg,
     phase,
     round: current,
-    closesAt: phase === "open" || phase === "closed" ? closesAt : null,
+    closesAt:
+      timed && (phase === "open" || phase === "closed") ? closesAt : null,
     me: { id: "preview-me", name: "Preview Student" },
     asOf: world.snapshot.as_of,
     changeBasis: world.snapshot.change_basis,

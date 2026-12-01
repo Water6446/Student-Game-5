@@ -287,7 +287,7 @@ export const MARKETS_PAGE = {
         "Market, limit and stop orders",
         "Each round moves the market a week to a year",
       ],
-      body: "The class trades against a clock, then the market moves on by the period you chose. When the last round resolves, every student sees their result beside what holding the index fund would have earned, and whether trading more paid.",
+      body: "The class trades, you close the round, and the market moves on by the period you chose. When the last round resolves, every student sees their result beside what holding the index fund would have earned, and whether trading more paid.",
       hostCta: { label: "Set up a session", href: "/markets/trade/new" },
     },
   ],

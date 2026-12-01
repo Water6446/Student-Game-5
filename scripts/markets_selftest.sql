@@ -44,6 +44,22 @@ begin
   raise exception 'SECURITY FAIL: %', p_msg;
 end $$;
 
+-- Passes only if p_sql raises an error whose message is LIKE p_like.
+create function pg_temp.refused_with(p_sql text, p_like text, p_msg text) returns void
+language plpgsql as $$
+begin
+  begin
+    execute p_sql;
+  exception when others then
+    if sqlerrm like p_like then
+      raise notice 'PASS: % (%)', p_msg, sqlerrm;
+      return;
+    end if;
+    raise exception 'FAIL: % (refused for the wrong reason: %)', p_msg, sqlerrm;
+  end;
+  raise exception 'SECURITY FAIL: %', p_msg;
+end $$;
+
 -- ---- identities ---------------------------------------------------------------
 insert into auth.users(id, email, is_anonymous) values
   ('d0000000-0000-0000-0000-000000000001', 'trader-host@example.edu', false),
@@ -198,15 +214,23 @@ select pg_temp.denied($$select public.create_trading_session('{"num_rounds":3,"p
                       'universe_size below 5 is refused');
 select pg_temp.denied($$select public.create_trading_session('{"num_rounds":3,"period":"month","universe_size":5,"spread":0.5}'::jsonb, 1990)$$,
                       'an absurd spread is refused');
+select pg_temp.refused_with($$select public.create_trading_session('{"num_rounds":3,"period":"month","universe_size":5,"round_seconds":10}'::jsonb, 1990)$$,
+                           'round_seconds must be 0 (no timer) or 30..600', 'a 10-second timer is refused');
+select pg_temp.refused_with($$select public.create_trading_session('{"num_rounds":3,"period":"month","universe_size":5,"round_seconds":601}'::jsonb, 1990)$$,
+                           'round_seconds must be 0 (no timer) or 30..600', 'a timer over 10 minutes is refused');
+select pg_temp.refused_with($$select public.create_trading_session('{"num_rounds":3,"period":"month","universe_size":5,"round_seconds":null}'::jsonb, 1990)$$,
+                           'round_seconds must be 0 (no timer) or 30..600', 'a null timer is refused');
 
 select id as sid, join_code, universe_size
   from public.create_trading_session(
-    '{"num_rounds":3,"period":"month","universe_size":5,"round_seconds":90,"label":"Trading test",
+    '{"num_rounds":3,"period":"month","universe_size":5,"round_seconds":90,"starting_wealth":100000,
+      "label":"Trading test",
       "data_source":"spoofed","start_year":1999,"history_years":1}'::jsonb, 1990) \gset
 select id as sid_random from public.create_trading_session(
     '{"num_rounds":2,"period":"quarter","universe_size":5}'::jsonb) \gset
 select id as sid_cash, join_code as cash_code from public.create_trading_session(
-    '{"num_rounds":2,"period":"month","universe_size":5,"margin_enabled":false,"shorting_enabled":false}'::jsonb, 1990) \gset
+    '{"num_rounds":2,"period":"month","universe_size":5,"starting_wealth":100000,
+      "margin_enabled":false,"shorting_enabled":false}'::jsonb, 1990) \gset
 reset role;
 select set_config('app.sid', :'sid', false);
 select set_config('app.sid_random', :'sid_random', false);
@@ -367,7 +391,7 @@ select round_number as r1 from public.start_round(:'sid') \gset
 reset role;
 select pg_temp.ok((select closes_at between now() + interval '80 seconds' and now() + interval '100 seconds'
                      from public.rounds where session_id = :'sid' and round_number = 1),
-                  'a trading round closes 90 seconds after it opens');
+                  'a round in a game with a 90-second timer closes 90 seconds after it opens');
 
 -- =============================================================================
 -- ORDERS
@@ -830,14 +854,39 @@ reset role;
 select set_config('request.jwt.claims', :'host_jwt', false);
 set role authenticated;
 select (public.start_round(:'sim_sid')).round_number as sim_r1 \gset
+select pg_temp.refused_with(format('select public.extend_round(%L, 30)', :'sim_sid'),
+                           'this round has no timer', 'adding time to a round with no timer is refused');
 reset role;
+-- 0038: this game was created on the defaults
+select pg_temp.ok((select config->>'round_seconds' = '0' and config->>'starting_wealth' = '10000'
+                     from public.sessions where id = :'sim_sid')
+                  and (select count(*) = 1 and bool_and(cash = 10000 and nlv = 10000)
+                         from public.market_accounts where session_id = :'sim_sid'),
+                  'by default each student starts with $10,000 and there is no timer');
+select pg_temp.ok((select status = 'open' and closes_at is null
+                     from public.rounds where session_id = :'sim_sid' and round_number = 1),
+                  'a round with no timer has no deadline, even after a try at adding time');
 select set_config('request.jwt.claims', :'alice_jwt', false);
 set role authenticated;
-select (public.place_order(:'sim_sid', '{"slot":0,"side":"buy","order_type":"market","notional":50000}'::jsonb)).status as sim_ord \gset
+select (public.place_order(:'sim_sid', '{"slot":0,"side":"buy","order_type":"market","notional":5000}'::jsonb)).status as sim_ord \gset
+select id as sim_o2 from public.place_order(:'sim_sid', '{"slot":1,"side":"buy","notional":100}'::jsonb) \gset
+select (public.cancel_order(:'sim_o2')).status as sim_cancel \gset
 reset role;
+select pg_temp.ok(:'sim_ord' = 'open' and :'sim_cancel' = 'canceled',
+                  'with no timer, orders are placed and cancelled while the round is open');
 select set_config('request.jwt.claims', :'host_jwt', false);
 set role authenticated;
 select (public.lock_round(:'sim_sid', 1)).status as sim_locked \gset
+select pg_temp.refused_with(format('select public.extend_round(%L, 30)', :'sim_sid'),
+                           'no open round to extend', 'a locked round cannot be extended');
+reset role;
+select set_config('request.jwt.claims', :'alice_jwt', false);
+set role authenticated;
+select pg_temp.denied(format($$select public.place_order(%L, '{"slot":0,"side":"buy","notional":100}')$$, :'sim_sid'),
+                      'with no timer, the host locking the round ends trading');
+reset role;
+select set_config('request.jwt.claims', :'host_jwt', false);
+set role authenticated;
 select public.resolve_round(:'sim_sid', 1);
 reset role;
 select pg_temp.ok((select status from public.rounds where session_id = :'sim_sid' and round_number = 1) = 'revealed'
@@ -846,7 +895,7 @@ select pg_temp.ok((select status from public.rounds where session_id = :'sim_sid
                   and (select count(*) from public.market_fills f
                          join public.players p on p.id = f.player_id
                         where p.session_id = :'sim_sid') = 1
-                  and (select abs(nlv - 100000) < 30000 from public.market_accounts a
+                  and (select abs(nlv - 10000) < 3000 from public.market_accounts a
                          join public.players p on p.id = a.player_id
                         where p.session_id = :'sim_sid'),
                   'a simulated quarter resolves: the order fills, the index moves, three monthly headlines');
@@ -914,7 +963,7 @@ insert into public.market_corporate_actions (instrument_id, day, kind, amount) v
 select set_config('request.jwt.claims', :'host_jwt', false);
 set role authenticated;
 select id as gold, join_code as gold_code from public.create_trading_session(
-  '{"num_rounds":2,"period":"month","universe_size":5,"spread":0.002,"commission":1,
+  '{"num_rounds":2,"period":"month","universe_size":5,"starting_wealth":100000,"spread":0.002,"commission":1,
     "borrow_fee":0.01,"borrow_spread":0.05}'::jsonb, 1990) \gset
 reset role;
 update public.session_instrument_secrets set instrument_id = 201, price_scale = 1 where session_id = :'gold' and slot = 1;
@@ -1052,22 +1101,6 @@ reset role;
 -- RESEARCH (0035): friction settings and per-player arms, the cooldown,
 -- consent, and the host's export
 -- =============================================================================
--- Passes only if p_sql raises an error whose message is LIKE p_like.
-create function pg_temp.refused_with(p_sql text, p_like text, p_msg text) returns void
-language plpgsql as $$
-begin
-  begin
-    execute p_sql;
-  exception when others then
-    if sqlerrm like p_like then
-      raise notice 'PASS: % (%)', p_msg, sqlerrm;
-      return;
-    end if;
-    raise exception 'FAIL: % (refused for the wrong reason: %)', p_msg, sqlerrm;
-  end;
-  raise exception 'SECURITY FAIL: %', p_msg;
-end $$;
-
 insert into auth.users(id, email, is_anonymous) values
   ('e0000000-0000-0000-0000-000000000004', null, true) on conflict do nothing;
 \set dave_jwt '{"sub":"e0000000-0000-0000-0000-000000000004","role":"authenticated","is_anonymous":true}'
@@ -1100,7 +1133,8 @@ select pg_temp.refused_with($$select public.create_trading_session('{"num_rounds
   'friction_assignment must be session or per_player', 'an unknown assignment is refused');
 
 select id as rx, join_code as rx_code from public.create_trading_session(
-  '{"num_rounds":2,"period":"month","universe_size":5,"research_mode":true,"label":"Study A",
+  '{"num_rounds":2,"period":"month","universe_size":5,"round_seconds":90,"starting_wealth":100000,
+    "research_mode":true,"label":"Study A",
     "friction_assignment":"per_player","friction_arms":["low","high"],
     "friction_overrides":{"celebrate_fills":false}}'::jsonb, 1990) \gset
 select public.set_session_label(:'rx', 'Study A, section 2');
@@ -1348,7 +1382,7 @@ select ('99000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, true from g
 select set_config('request.jwt.claims', :'host_jwt', false);
 set role authenticated;
 select id as tim, universe_size as tim_n from public.create_trading_session(
-  '{"num_rounds":1,"period":"year","universe_size":25}'::jsonb, 1990) \gset
+  '{"num_rounds":1,"period":"year","universe_size":25,"starting_wealth":100000}'::jsonb, 1990) \gset
 reset role;
 select pg_temp.ok(:tim_n = 25, 'a full-size session draws 25 companies');
 insert into public.players (session_id, auth_uid, display_name, current_wealth)

@@ -16,15 +16,18 @@ import { isSimulatedMarket, type TradingConfig } from "./config";
 // A box the host emptied reads "—" instead of NaN.
 const ok = (v: number) => Number.isFinite(v);
 
-/** "25 quarters (6.25 years of market time) · 90 s to trade each". */
+/** "25 quarters (6.25 years of market time)". */
 export function roundsLine(c: TradingConfig): string {
   const one = periodNoun(c.period).toLowerCase();
   const many = periodPlural(c.period);
   const n = Number.isInteger(c.num_rounds) && c.num_rounds >= 1 ? c.num_rounds : null;
-  return [
-    n == null ? `— ${many}` : `${n} ${n === 1 ? one : many} (${windowLength(c.period, n)} of market time)`,
-    `${ok(c.round_seconds) ? c.round_seconds : "—"} s to trade each`,
-  ].join(" · ");
+  return n == null ? `— ${many}` : `${n} ${n === 1 ? one : many} (${windowLength(c.period, n)} of market time)`;
+}
+
+/** How long the class gets to trade each round. */
+export function timerLine(c: Pick<TradingConfig, "round_seconds">): string {
+  if (c.round_seconds === 0) return "No timer: trading stays open until you close the round";
+  return `${ok(c.round_seconds) ? c.round_seconds : "—"} s to trade each round`;
 }
 
 /** The rest of the setup, one line per topic. */
@@ -37,6 +40,7 @@ export function configSummary(c: TradingConfig): string[] {
     } ${simulated ? "" : "large US "}companies and an index fund`,
     // absent while the setup form is still asking which markets exist
     ...(c.market_data === undefined ? [] : [marketLine(c)]),
+    timerLine(c),
     c.margin_enabled
       ? `Margin up to ${leverage ?? "—"}× the account${c.shorting_enabled ? ", short selling on" : ", no short selling"}`
       : c.shorting_enabled

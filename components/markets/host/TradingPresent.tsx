@@ -195,7 +195,7 @@ function PresentLobby({ model }: { model: HostModel }) {
         </p>
         <p className="max-w-2xl font-editorial text-2xl italic text-ink-muted">
           {centsText(model.cfg.starting_wealth).replace(/\.00$/, "")} each ·{" "}
-          {roundsLine(model.cfg).split(" · ")[0]} ·{" "}
+          {roundsLine(model.cfg)} ·{" "}
           {isSimulatedMarket(model.cfg)
             ? "a simulated market"
             : "real stocks, names and dates hidden"}
@@ -408,16 +408,19 @@ function StatusPanel({
           <p className="mt-4 font-display text-4xl font-black uppercase tracking-tight text-ink sm:text-5xl">
             Trading is open
           </p>
-          <p
-            role="timer"
-            className={clsx(
-              "mt-5 inline-flex items-center gap-4 rounded-3xl border-[3px] border-ink px-8 py-2 font-mono text-[clamp(4rem,11vw,8rem)] font-black leading-none tabular-nums shadow-lift transition-colors",
-              urgent ? "bg-loss text-white" : "bg-surface text-ink",
-            )}
-          >
-            <Clock className="text-[0.5em]" />
-            {secs == null ? "—" : formatCountdown(secs)}
-          </p>
+          {/* null seconds: the game has no timer */}
+          {secs != null ? (
+            <p
+              role="timer"
+              className={clsx(
+                "mt-5 inline-flex items-center gap-4 rounded-3xl border-[3px] border-ink px-8 py-2 font-mono text-[clamp(4rem,11vw,8rem)] font-black leading-none tabular-nums shadow-lift transition-colors",
+                urgent ? "bg-loss text-white" : "bg-surface text-ink",
+              )}
+            >
+              <Clock className="text-[0.5em]" />
+              {formatCountdown(secs)}
+            </p>
+          ) : null}
           <div className="mt-6 font-mono text-5xl font-black text-ink">
             {traded == null ? "—" : <CountUp value={traded} duration={400} />}
             <span className="text-ink-muted">/{total}</span>

@@ -393,13 +393,15 @@ npx tsx scripts/market-data/load.ts            # load into the dev project
       your trades on real dates, the turnover chart marks "You".
 - [ ] Host finished screen: the turnover chart (names on hover) and **Results
       CSV**; projector: step through the three finale screens.
-- [ ] The migrations are 0031–0037. 0037 generates the simulated market
+- [ ] The migrations are 0031–0038. 0037 generates the simulated market
       itself (about 8 MB, a few seconds), so a production `db:push` gives
       production a playable game with no data load at all.
 
 ### 3. Production: the simulated market only
 
-- [ ] `npm run db:push` against production (it asks for the DB password).
+- [ ] `npm run db:push` against production, **before** deploying code that
+      needs it (the 0038 setup form sends `round_seconds: 0`, which an older
+      database refuses). The CLI's own login role needs no DB password.
       Production then holds the simulated market and nothing else; the setup
       form shows no market choice and every game is simulated.
 - [ ] `NEXT_PUBLIC_ENABLE_MARKETS=true` in Vercel Production, then **redeploy**

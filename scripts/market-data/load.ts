@@ -331,7 +331,7 @@ async function smoke(db: PGlite) {
   console.log("\nSmoke test on the loaded data:");
   await as(HOST);
   const created = await ms("create_trading_session (random era, 25 qtrs)", () =>
-    one(`select * from public.create_trading_session('{"num_rounds":25,"period":"quarter"}'::jsonb)`));
+    one(`select * from public.create_trading_session('{"num_rounds":25,"period":"quarter","starting_wealth":100000}'::jsonb)`));
   const sid = String(created.id);
   const truth = (await one(`select public.get_trading_truth($1) as t`, [sid])).t as {
     start_year: number; instruments: { slot: number; real_name: string; real_ticker: string; current_name: string }[];

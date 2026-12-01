@@ -19,6 +19,7 @@ import {
 import { annualizedSharpe } from "@/lib/markets/trading/stats";
 import { marginParams } from "@/lib/markets/trading/orders";
 import {
+  DEFAULT_TIMER_SECONDS,
   TRADING_DEFAULTS,
   type TradingConfig,
 } from "@/lib/markets/trading/config";
@@ -54,9 +55,18 @@ export const PREVIEW_CONFIG: TradingConfig = {
   market_data: "historical",
 };
 
-/** The preview's config, on real history or (`&market=simulated`) the simulated market. */
-export const previewConfig = (simulated: boolean): TradingConfig =>
-  simulated ? { ...PREVIEW_CONFIG, market_data: "simulated" } : PREVIEW_CONFIG;
+/**
+ * The preview's config, on real history or (`&market=simulated`) the simulated
+ * market; no timer unless `&timer=1`.
+ */
+export const previewConfig = (
+  simulated: boolean,
+  timed: boolean,
+): TradingConfig => ({
+  ...PREVIEW_CONFIG,
+  ...(simulated ? { market_data: "simulated" as const } : {}),
+  ...(timed ? { round_seconds: DEFAULT_TIMER_SECONDS } : {}),
+});
 
 const jan1 = toDayKey(`${START_YEAR}-01-01`);
 const isWeekday = (day: number) => ((day % 7) + 7) % 7 < 5; // day key 0 (1962-01-01) was a Monday
@@ -182,14 +192,14 @@ interface Script {
 }
 const SCRIPT: Record<number, Script[]> = {
   1: [
-    { slot: 0, side: "buy", type: "market", notional: 25_000 },
-    { slot: 3, side: "buy", type: "market", quantity: 150 },
-    { slot: 6, side: "sell_short", type: "market", quantity: 120 },
+    { slot: 0, side: "buy", type: "market", notional: 2_500 },
+    { slot: 3, side: "buy", type: "market", quantity: 15 },
+    { slot: 6, side: "sell_short", type: "market", quantity: 12 },
     {
       slot: 9,
       side: "buy",
       type: "limit",
-      quantity: 60,
+      quantity: 6,
       limitPct: 0.96,
       tif: "gtc",
     },
@@ -199,31 +209,31 @@ const SCRIPT: Record<number, Script[]> = {
       slot: 3,
       side: "sell",
       type: "stop",
-      quantity: 150,
+      quantity: 15,
       stopPct: 0.88,
       tif: "gtc",
     },
-    { slot: 1, side: "buy", type: "market", notional: 12_000 },
+    { slot: 1, side: "buy", type: "market", notional: 1_200 },
   ],
   3: [
-    { slot: 2, side: "buy", type: "market", quantity: 80 },
-    { slot: 11, side: "buy", type: "limit", quantity: 40, limitPct: 0.9 },
+    { slot: 2, side: "buy", type: "market", quantity: 8 },
+    { slot: 11, side: "buy", type: "limit", quantity: 4, limitPct: 0.9 },
   ],
-  4: [{ slot: 6, side: "buy_to_cover", type: "market", quantity: 120 }],
-  5: [{ slot: 4, side: "buy", type: "market", notional: 8_000 }],
-  6: [{ slot: 1, side: "sell", type: "limit", quantity: 20, limitPct: 1.05 }],
+  4: [{ slot: 6, side: "buy_to_cover", type: "market", quantity: 12 }],
+  5: [{ slot: 4, side: "buy", type: "market", notional: 800 }],
+  6: [{ slot: 1, side: "sell", type: "limit", quantity: 2, limitPct: 1.05 }],
   7: [
     {
       slot: 12,
       side: "buy",
       type: "stop_limit",
-      quantity: 50,
+      quantity: 5,
       stopPct: 1.04,
       limitPct: 1.07,
       tif: "gtc",
     },
   ],
-  8: [{ slot: 0, side: "sell", type: "market", quantity: 40 }],
+  8: [{ slot: 0, side: "sell", type: "market", quantity: 4 }],
 };
 
 export interface PreviewWorld {

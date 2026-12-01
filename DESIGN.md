@@ -450,7 +450,8 @@ first round"). Prefer skeletons for >300ms loads.
 card, so it adds a few patterns (`components/markets/*`):
 - **Shell:** a sticky `bg-surface` top bar (`border-b-2`) with the round pill and
   the **clock chip** (surface while open, `bg-loss` + white in the last 10 s,
-  paper-2 "Closed"/"Results in" otherwise), and a fixed bottom **tab bar** of three
+  "Trading open" when the game has no timer, which is the default, and paper-2
+  "Closed"/"Results in" otherwise), and a fixed bottom **tab bar** of three
   ink-bordered buttons (Account, Market, Orders) using the active-nav pattern; an
   amber count badge on Orders. Content is `max-w-md`.
 - **Price chart** (`PriceChart.tsx`): inline SVG, no chart library. Line
@@ -524,8 +525,8 @@ card, so it adds a few patterns (`components/markets/*`):
   Revealed), the period's months ("Year 1 · Jul–Sep"), the round track coloured
   by the index's move each period; one pinned action (Lock & reveal → Reveal
   the market once time is up → Next quarter → Finish game, Space/Enter); under
-  it the clock (`bg-loss` in the last 10 s), "+30 seconds", the placed-an-order
-  counter and meter, then the period result after a reveal (the market's move,
+  it a "Trading is open" label or, in a timed game, the clock (`bg-loss` in the
+  last 10 s) and "+30 seconds"; then the placed-an-order counter and meter, and the period result after a reveal (the market's move,
   risers and fallers, headlines). Standings rows put Sharpe and drawdown under
   the name so a phone keeps the name; the period's $ change chip shows from
   `sm`. Settings and the real dates sit in collapsed controls; the real dates
@@ -536,7 +537,8 @@ card, so it adds a few patterns (`components/markets/*`):
   names on hover, a secondary "Results CSV" in the title row), then standings
   beside the real market (open from the start: no longer a secret), the class
   wealth chart, and the research data.
-- **Projector (Markets):** §9's stage with a giant clock while trading is open,
+- **Projector (Markets):** §9's stage, with a giant clock while trading is open
+  in a timed game (without a timer, just "Trading is open" and the counter),
   the index fund chart (`PriceChart size="lg"`: 22px ticks, a 5px line), and a
   full-bleed green/red takeover after each period: the stamp, "The market
   rose/fell", the period's line drawing itself, the movers as pills, and the
@@ -558,7 +560,8 @@ card, so it adds a few patterns (`components/markets/*`):
 - **Dev preview:** `/markets/trade/preview?view=setup|student|host|present&phase=open&round=3`
   renders every trading screen on synthetic data (development builds only,
   client-rendered). On the host view the buttons move the preview on. The
-  student view also takes `&friction=low|standard|high` and `&research=1`.
+  student view also takes `&friction=low|standard|high` and `&research=1`;
+  every view but setup takes `&timer=1` (a timed game) and `&market=simulated`.
 
 **Code splitting on the game screens.** A later game phase (round controls,
 results) and heavy libraries (Recharts) load through `useLazyModule`

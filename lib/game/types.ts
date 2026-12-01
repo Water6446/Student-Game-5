@@ -118,9 +118,9 @@ export interface SessionConfig {
   manager_preset?: ManagerPreset;
 
   // ── paper trading only (defaults: TRADING_DEFAULTS in lib/markets/trading/config.ts,
-  //    mirrored by _trading_config_defaults in 0033) ─────────────────────────
+  //    mirrored by _trading_config_defaults in 0038) ─────────────────────────
   period?: TradingPeriod;
-  /** the trading window each round, seconds */
+  /** the trading window each round, seconds; 0 = no timer */
   round_seconds?: number;
   /** companies traded (the index fund comes on top); the server writes what it found */
   universe_size?: number;

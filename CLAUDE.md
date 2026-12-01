@@ -113,20 +113,24 @@ in `session_secrets` while a game runs (0029; the host merges them back in
 generated types), `lib/game/hidden-odds.ts` mirrors `_apply_odds`, and
 `lib/design/colors.ts` mirrors the CSS tokens. For paper trading,
 `lib/markets/clock.ts` (periods, game dates), `lib/markets/trading/config.ts`
-(defaults, validation) and `lib/markets/trading/orders.ts` (buying power)
-mirror 0033, `lib/markets/trading/engine.ts` + `stats.ts` mirror the engine in
-0034 (the "golden" scenario in `__fixtures__/golden.ts` is asserted by both
+(defaults, validation; the SQL is in 0038) and `lib/markets/trading/orders.ts`
+(buying power) mirror 0033, `lib/markets/trading/engine.ts` + `stats.ts` mirror
+the engine in 0034 (the "golden" scenario in `__fixtures__/golden.ts` is asserted by both
 vitest and `markets_selftest.sql`), `lib/research/friction.ts` and
 `consent.ts` mirror 0035 (presets, overrides, balanced assignment, the cooldown
 and the consent gate; `place_order` and `log_behavior_events` now live there),
 `stats.ts`'s `annualTurnover` is also `_trading_turnover` in 0036 (the
 end-of-game reveal, `get_trading_reveal`), and `lib/markets/db.ts`
 hand-mirrors its rows. 0037 generates a simulated market (years 2100+, md5
-draws, so every database holds the same one) and moves `create_trading_session`
-there, adding `config.market_data` (`historical` | `simulated`, read with
-`isSimulatedMarket`) and `get_market_data_options`; production plays only the
-simulated market until real prices are licensed. A mechanic change
-is three edits: the migration, its TS mirror, and MECHANICS.md.
+draws, so every database holds the same one) and adds `config.market_data`
+(`historical` | `simulated`, read with `isSimulatedMarket`) and
+`get_market_data_options`; production plays only the simulated market until
+real prices are licensed. 0038 makes the round timer opt-in
+(`config.round_seconds` 0 = none, the default, so `rounds.closes_at` is null
+and every screen must handle a null countdown) and the default starting cash
+$10,000; `create_trading_session`, `_trading_config_defaults`, `extend_round`
+and the deadline trigger function now live there. A mechanic change is three
+edits: the migration, its TS mirror, and MECHANICS.md.
 
 **Migrations are append-only.** `supabase/migrations/NNNN_*.sql` applied in
 order, each opening with a header comment explaining *why* it exists. Never edit

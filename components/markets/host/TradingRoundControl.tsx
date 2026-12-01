@@ -358,7 +358,10 @@ export function TradingRoundControl({
   );
 }
 
-/** While trading is open (or just closed): the clock, more time, and who has traded. */
+/**
+ * While trading is open (or just closed): who has traded and, in a timed game,
+ * the clock and more time. With no timer (null seconds) the host just closes it.
+ */
 function OpenPanel({
   model,
   busy,
@@ -384,6 +387,10 @@ function OpenPanel({
           <span className="inline-flex animate-stamp items-center gap-2 rounded-xl border-[3px] border-ink bg-brand px-4 py-1.5 font-display text-lg font-black uppercase tracking-tight text-ink shadow-card">
             <Lock /> Trading closed
           </span>
+        ) : secs == null ? (
+          <span className="inline-flex items-center rounded-xl border-[3px] border-ink bg-surface px-4 py-1.5 font-display text-lg font-black uppercase tracking-tight text-ink shadow-card">
+            Trading is open
+          </span>
         ) : (
           <span
             className={clsx(
@@ -395,14 +402,10 @@ function OpenPanel({
                   : "bg-surface text-ink",
             )}
             role="timer"
-            aria-label={
-              secs == null
-                ? "No time limit"
-                : `${formatCountdown(secs)} left to trade`
-            }
+            aria-label={`${formatCountdown(secs)} left to trade`}
           >
             <Clock className="text-[0.6em]" />
-            {secs == null ? "—" : formatCountdown(secs)}
+            {formatCountdown(secs)}
           </span>
         )}
         <p className="font-editorial text-sm italic text-ink-muted">
@@ -410,9 +413,11 @@ function OpenPanel({
             ? "Playing out the period…"
             : timeUp
               ? "Time's up: no new orders. Reveal, or add time."
-              : "left to trade"}
+              : secs == null
+                ? "Lock and reveal when the class is ready"
+                : "left to trade"}
         </p>
-        {model.roundStatus === "open" ? (
+        {model.roundStatus === "open" && secs != null ? (
           <Button
             variant="secondary"
             size="sm"

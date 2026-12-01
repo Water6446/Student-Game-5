@@ -1,7 +1,7 @@
 // Paper trading session options: defaults and validation. Pure.
 // MIRRORS _trading_config_defaults and the checks in create_trading_session
-// (supabase/migrations/0033_trading_rpcs.sql). The server is the authority;
-// this lets the setup form show the same limits before it submits.
+// (supabase/migrations/0038_trading_no_timer_default.sql). The server is the
+// authority; this lets the setup form show the same limits before it submits.
 
 import type { FrictionProfile, SessionConfig, TradingPeriod } from "../../game/types";
 import { frictionProblems, type FrictionAssignment, type FrictionKnobs } from "../../research/friction";
@@ -18,6 +18,7 @@ export interface TradingConfig {
   num_rounds: number;
   period: TradingPeriod;
   starting_wealth: number;
+  /** trading time each round; 0 = no timer, the round is open until the host locks it */
   round_seconds: number;
   universe_size: number;
   allow_late_join: boolean;
@@ -46,8 +47,8 @@ export const TRADING_DEFAULTS: TradingConfig = {
   game_type: "trading",
   num_rounds: 25,
   period: "quarter",
-  starting_wealth: 100_000,
-  round_seconds: 90,
+  starting_wealth: 10_000,
+  round_seconds: 0,
   universe_size: 25,
   allow_late_join: false,
   show_full_leaderboard_to_students: true,
@@ -67,6 +68,9 @@ export const TRADING_DEFAULTS: TradingConfig = {
   friction_overrides: {},
   research_mode: false,
 };
+
+/** What the timer starts at when a host turns it on. */
+export const DEFAULT_TIMER_SECONDS = 90;
 
 /** Years of real history shown before Year 1 (fixed; the server sets it). */
 export const HISTORY_YEARS = 5;
@@ -94,8 +98,8 @@ export function tradingConfigProblems(input: Partial<TradingConfig>): ConfigProb
   if (!between(c.starting_wealth, 1000, 10_000_000)) {
     bad("starting_wealth", "starting cash must be between $1,000 and $10,000,000");
   }
-  if (!Number.isInteger(c.round_seconds) || !between(c.round_seconds, 30, 600)) {
-    bad("round_seconds", "round_seconds must be 30..600");
+  if (c.round_seconds !== 0 && (!Number.isInteger(c.round_seconds) || !between(c.round_seconds, 30, 600))) {
+    bad("round_seconds", "round_seconds must be 0 (no timer) or 30..600");
   }
   if (!Number.isInteger(c.universe_size) || !between(c.universe_size, 5, 25)) {
     bad("universe_size", "universe_size must be 5..25");
