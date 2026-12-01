@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { clsx } from "@/components/clsx";
 import { InfoTip } from "@/components/ui";
 import {
@@ -13,16 +13,37 @@ import {
 } from "@/components/markets/rows";
 import { Btn, Empty, Notice, Pane, PaneHead, Tag, TD, TD_NUM, TH, TH_NUM } from "@/components/markets/ui";
 import { periodCode, periodNoun } from "@/lib/markets/clock";
-import { centsText, priceText, SIDE_TEXT, sharesText, TYPE_TEXT } from "@/lib/markets/format";
+import { centsText, orderSummary, priceText, SIDE_TEXT, sharesText, TYPE_TEXT } from "@/lib/markets/format";
 import type { MarketFillRow, MarketOrderRow } from "@/lib/markets/db";
-import { orderEntries } from "@/lib/markets/trading/view";
+import { cancelLoan } from "@/lib/markets/trading/loan";
+import { marginParams } from "@/lib/markets/trading/orders";
+import { lastPrices, orderEntries } from "@/lib/markets/trading/view";
+import { LoanDialog } from "./LoanDialog";
 import type { TradingActions, TradingModel } from "./model";
 
-/** Cancelling, one order at a time, with the reason when the server refuses. */
-export function useCancelOrder(actions: TradingActions) {
+/**
+ * Cancelling, one order at a time, with the reason when the server refuses.
+ * Cancelling a sale that was paying for another order borrows the money
+ * instead, so that asks first: render `loanDialog` beside the orders.
+ */
+export function useCancelOrder(model: TradingModel, actions: TradingActions) {
+  const { cfg, account, orders, listings } = model;
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  async function cancel(id: string) {
+  const [askingId, setAskingId] = useState<string | null>(null);
+
+  const loanFrom = (id: string) =>
+    cancelLoan(account.balances, orders, id, lastPrices(listings), marginParams(cfg));
+  const asking =
+    askingId != null && model.phase === "open"
+      ? orders.find((o) => o.id === askingId && o.status === "open") ?? null
+      : null;
+  const loan = asking ? loanFrom(asking.id) : null;
+  useEffect(() => {
+    if (askingId != null && !loan) setAskingId(null);
+  }, [askingId, loan]);
+
+  async function send(id: string) {
     setBusyId(id);
     setError(null);
     const err = await actions.cancelOrder(id);
@@ -30,7 +51,32 @@ export function useCancelOrder(actions: TradingActions) {
     actions.log("order_cancel", { order_id: id, ok: !err });
     setBusyId(null);
   }
-  return { busyId, error, cancel };
+  function cancel(id: string) {
+    if (loanFrom(id)) setAskingId(id);
+    else void send(id);
+  }
+
+  const loanDialog =
+    asking && loan ? (
+      <LoanDialog
+        step="cancel"
+        plan={loan}
+        cfg={cfg}
+        summary={orderSummary(
+          orderNumbers(asking),
+          listings.find((l) => l.slot === asking.slot)?.ticker ?? `#${asking.slot}`,
+        )}
+        detail={{ slot: asking.slot, from: "cancel", order_id: asking.id }}
+        log={actions.log}
+        onAgree={() => {
+          setAskingId(null);
+          void send(asking.id);
+        }}
+        onBack={() => setAskingId(null)}
+      />
+    ) : null;
+
+  return { busyId, error, cancel, loanDialog };
 }
 
 const HOW_ORDERS_FILL = (noun: string) =>
@@ -42,7 +88,7 @@ export function OrdersList({ model, actions }: { model: TradingModel; actions: T
   const tickers = new Map(model.listings.map((l) => [l.slot, l.ticker]));
   const { open, done } = useMemo(() => orderEntries(model.orders, model.fills), [model.orders, model.fills]);
   const rounds = [...new Set(done.map((e) => e.round))];
-  const { busyId, error, cancel } = useCancelOrder(actions);
+  const { busyId, error, cancel, loanDialog } = useCancelOrder(model, actions);
   const canCancel = model.phase === "open";
   const tickerOf = (slot: number) => tickers.get(slot) ?? `#${slot}`;
 
@@ -69,7 +115,7 @@ export function OrdersList({ model, actions }: { model: TradingModel; actions: T
                 placed={`${noun} ${o.placed_round}`}
                 canCancel={canCancel}
                 busy={busyId === o.id}
-                onCancel={() => void cancel(o.id)}
+                onCancel={() => cancel(o.id)}
               />
             ))}
           </div>
@@ -110,6 +156,7 @@ export function OrdersList({ model, actions }: { model: TradingModel; actions: T
       {open.length === 0 && done.length === 0 ? (
         <p className="px-4 text-center text-sm text-ink-muted">Orders you place show up here, with their fills.</p>
       ) : null}
+      {loanDialog}
     </>
   );
 }
@@ -132,7 +179,7 @@ export function OrdersTable({
   const noun = periodNoun(model.cfg.period);
   const tickers = new Map(model.listings.map((l) => [l.slot, l.ticker]));
   const { open, done } = useMemo(() => orderEntries(model.orders, model.fills), [model.orders, model.fills]);
-  const { busyId, error, cancel } = useCancelOrder(actions);
+  const { busyId, error, cancel, loanDialog } = useCancelOrder(model, actions);
   const canCancel = model.phase === "open";
 
   if (open.length === 0 && done.length === 0) {
@@ -187,7 +234,7 @@ export function OrdersTable({
               size="sm"
               className="lg:!min-h-[26px]"
               disabled={!canCancel || busyId === o.id}
-              onClick={() => void cancel(o.id)}
+              onClick={() => cancel(o.id)}
               aria-label={`Cancel order: ${tickers.get(o.slot) ?? o.slot}`}
               title={canCancel ? undefined : "You can cancel orders while the market is open"}
             >
@@ -265,6 +312,7 @@ export function OrdersTable({
           )}
         </tbody>
       </table>
+      {loanDialog}
     </>
   );
 }

@@ -88,7 +88,8 @@ export function Workspace({
           />
         </aside>
 
-        <main className="grid min-h-0 grid-rows-[minmax(0,1.8fr)_minmax(190px,1fr)] gap-px">
+        {/* minmax(0,1fr): a table too wide for its pane scrolls there, not under the side pane */}
+        <main className="grid min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1.8fr)_minmax(190px,1fr)] gap-px">
           <div className="min-h-0 overflow-hidden bg-surface">
             {stock != null ? (
               <QuotePanel slot={stock} model={model} actions={actions} layout="desk" />
@@ -134,13 +135,16 @@ export function Workspace({
 function WorkspaceBar({ model }: { model: TradingModel }) {
   const secs = useCountdown(model.phase === "open" ? model.closesAt : null);
   const line = phaseLine(model);
+  const { account } = model;
   return (
     <AppBar
       end={
         <>
           <dl className="text-right">
-            <dt className="text-xs leading-4 text-ink-muted">Buying power</dt>
-            <dd className="num text-[13px] font-semibold leading-4 text-ink">{centsText(model.account.buyingPower)}</dd>
+            <dt className="text-xs leading-4 text-ink-muted">{account.borrowing ? "Cash to spend" : "Buying power"}</dt>
+            <dd className="num text-[13px] font-semibold leading-4 text-ink">
+              {centsText(account.borrowing ? account.cashToSpend : account.buyingPower)}
+            </dd>
           </dl>
           <span className="ml-3 max-w-[10rem] truncate border-l-hair border-line pl-4 pr-1 text-[13px] font-medium text-ink">
             {model.me.name}

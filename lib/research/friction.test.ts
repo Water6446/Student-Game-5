@@ -149,7 +149,7 @@ describe("the knobs in words", () => {
     expect(frictionSummary(FRICTION_PRESETS.high).slice(0, 4)).toEqual([
       "A review screen before every order",
       "The amount typed again to confirm each order",
-      "A risk warning before short sales and margin buys",
+      "A risk warning before short sales",
       "A 30 s wait between orders",
     ]);
   });

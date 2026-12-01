@@ -10,21 +10,21 @@ import { useCountdown } from "@/components/markets/use-countdown";
 import { centsText, orderSummary, priceText, SIDE_TEXT, sharesText, TYPE_TEXT } from "@/lib/markets/format";
 import { formatCountdown, periodNoun } from "@/lib/markets/clock";
 import type { OrderSide, OrderType } from "@/lib/markets/db";
+import { afterOrder, estimatedPrice, loanCovered, loanOf, orderLoan, ownCash } from "@/lib/markets/trading/loan";
 import {
   buyingPower,
   checkOrder,
   freeEquity,
   marginParams,
   referencePrice,
-  RISK_TEXT,
-  riskWarning,
   round6,
+  SHORT_RISK,
   type OrderDraft,
-  type RiskWarning,
 } from "@/lib/markets/trading/orders";
 import { decisionContext, type ScreenLayout } from "@/lib/markets/trading/context";
 import { confirmationMatches, cooldownEndsAt, needsReview } from "@/lib/research/friction";
 import { pendingClose, ticketSides } from "@/lib/markets/trading/view";
+import { LoanDialog } from "./LoanDialog";
 import type { TradingActions, TradingModel } from "./model";
 import { capitalize, closedReason, newOrderRef } from "./shared";
 
@@ -52,11 +52,15 @@ function parse(text: string): number | null {
  * dollars or shares, limit/stop prices and how long the order lasts, with a
  * live estimate and the exact reason the server would refuse it
  * (lib/markets/trading/orders.ts mirrors place_order). The friction knobs
- * decide the amount chips, the review screen, the typed confirmation, the risk
- * warning before a short sale or a margin buy, and the wait between orders (a
- * rule place_order enforces; the ticket only counts it down). Every step is
- * logged, and the placed order carries the decision context (what the student
- * could see when they placed it).
+ * decide the amount chips, the review screen, the typed confirmation, the
+ * warning before a short sale, and the wait between orders (a rule place_order
+ * enforces; the ticket only counts it down). Every step is logged, and the
+ * placed order carries the decision context (what the student could see when
+ * they placed it).
+ *
+ * Borrowing is never an accident, whatever the friction: the chips on a buy
+ * only spend the student's own cash, and an order that needs a loan stops at
+ * the loan popup. place() checks again that the loan is the one agreed to.
  *
  * `opens` says when the ticket counts as OPENED in the research log:
  *   mount  a sheet: the tap that brought it up
@@ -122,13 +126,16 @@ function TicketForm({
   const openedAt = useRef<number | null>(null);
   const reviewAt = useRef<number | null>(null);
   const confirmAt = useRef<number | null>(null);
-  const riskAt = useRef<number | null>(null);
-  const riskDone = useRef<{ kind: RiskWarning; ms: number } | null>(null);
+  const shortAt = useRef<number | null>(null);
+  const shortDone = useRef<{ ms: number } | null>(null);
+  const [loanOpen, setLoanOpen] = useState(false);
+  /** the loan agreed to for the order as it stands; editing it forgets this */
+  const loanDone = useRef<{ borrow: number; ms: number } | null>(null);
   const coolLogged = useRef(false);
   const chips = useRef<string[]>([]);
   const placed = useRef(false);
-  const live = useRef({ stage, side, amountText, log: actions.log });
-  live.current = { stage, side, amountText, log: actions.log };
+  const live = useRef({ stage: "edit", side, amountText, log: actions.log });
+  live.current = { stage: loanOpen ? "loan" : stage, side, amountText, log: actions.log };
   const clientRef = useRef(newOrderRef());
 
   const { slot, from } = request;
@@ -203,25 +210,33 @@ function TicketForm({
           frozen: account.frozen,
         });
 
-  const estPrice =
-    type === "market"
-      ? last * (buyish(side) ? 1 + cfg.spread / 2 : 1 - cfg.spread / 2)
-      : type === "stop"
-        ? (stop ?? last) * (buyish(side) ? 1 + cfg.spread / 2 : 1 - cfg.spread / 2)
-        : limit ?? last;
+  const estPrice = estimatedPrice({ side, type, limit, stop }, last, cfg.spread);
   const estShares = check?.ok ? check.quantity : null;
-  const estTotal = estShares != null ? estShares * estPrice : null;
   const bpAfter =
     check?.ok && opening(side) ? buyingPower(marks, params, account.reserved + check.reserve) : null;
+  // the account once the open orders and then this one fill
+  const after = check?.ok ? afterOrder(account.projected, draft, last, params) : null;
+  const estTotal = after ? (after.cash - account.projected.cash) * (buyish(side) ? -1 : 1) : null;
+  const loan = check?.ok && buyish(side) ? orderLoan(account.projected, draft, last, params) : null;
+  useEffect(() => {
+    if (loanOpen && !loan) setLoanOpen(false);
+  }, [loanOpen, loan]);
 
-  // what one "100%" chip means for the current draft
+  // what one "100%" chip means for the current draft: on a buy, never a loan
   const chipBase = useMemo(() => {
     if (closingSide) return available;
-    if (dollars) return Math.floor(account.buyingPower * 100) / 100;
+    if (dollars) {
+      // a short sells below the last close, so the same dollars take more shares
+      const most = side === "buy" ? account.cashToSpend : account.buyingPower * (1 - params.spread / 2);
+      return Math.floor(most * 100) / 100;
+    }
     const ref = referencePrice(side, type, last, limit, stop);
     if (!(ref > 0)) return 0;
     const free = freeEquity(marks, params, account.reserved) - params.commission;
-    return Math.max(0, Math.floor((free / (ref * (params.im + params.spread / 2))) * 1e4) / 1e4);
+    const allowed = free / (ref * (params.im + params.spread / 2));
+    const own = side === "buy" && account.borrowing ? ownCash(account.projected, params) / estPrice : Infinity;
+    const shares = Math.min(allowed, own);
+    return Math.max(0, Math.floor(shares * 1e4) / 1e4);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closingSide, available, dollars, account, side, type, last, limit, stop]);
 
@@ -247,9 +262,7 @@ function TicketForm({
   const tradingOpen = model.phase === "open" && !disabledReason;
   const canSubmit = tradingOpen && check?.ok === true && !busy && !cooling;
   const review = needsReview(knobs);
-  const risk = knobs.risk_disclosure
-    ? riskWarning(side, buyish(side) ? estTotal : null, account.cash, cfg.margin_enabled)
-    : null;
+  const warnShort = knobs.risk_disclosure && side === "sell_short";
   const confirmed = !knobs.typed_confirmation || confirmationMatches(confirmText, amount);
   const noun = periodNoun(cfg.period).toLowerCase();
 
@@ -262,16 +275,26 @@ function TicketForm({
     stageBox.current?.focus({ preventScroll: true });
   }, [stage]);
 
-  // edit -> (risk warning) -> (review, with the typed confirmation) -> placed
+  // edit -> (short warning or loan popup) -> (review, with the typed
+  // confirmation) -> placed
   function advance() {
     if (!canSubmit) return;
-    if (risk && riskDone.current?.kind !== risk) {
-      riskAt.current = Date.now();
+    if (warnShort && shortDone.current == null) {
+      shortAt.current = Date.now();
       setStage("risk");
-      actions.log("risk_shown", { slot: request.slot, kind: risk });
+      actions.log("risk_shown", { slot: request.slot, kind: "short" });
+      return;
+    }
+    if (loan) {
+      loanDone.current = null;
+      setLoanOpen(true);
       return;
     }
     toReviewOrPlace();
+  }
+  function backToEdit() {
+    loanDone.current = null;
+    setStage("edit");
   }
   function toReviewOrPlace() {
     if (!review) {
@@ -290,6 +313,12 @@ function TicketForm({
 
   async function place() {
     if (!check?.ok || cooling || (stage === "review" && !confirmed)) return;
+    // the account can change while the order is under review
+    if (!loanCovered(loan, loanDone.current?.borrow ?? null)) {
+      setLoanOpen(true);
+      return;
+    }
+    const accepted = loan ? loanDone.current : side === "sell_short" ? shortDone.current : null;
     setBusy(true);
     setError(null);
     const confirmMs = knobs.typed_confirmation && confirmAt.current ? Date.now() - confirmAt.current : null;
@@ -307,6 +336,7 @@ function TicketForm({
       secondsLeft: secs,
       nlv: account.nlv,
       cash: account.cash,
+      cashToSpend: account.cashToSpend,
       buyingPower: account.buyingPower,
       position: qty,
       unrealized: position?.unrealized ?? 0,
@@ -318,8 +348,9 @@ function TicketForm({
       classSize: model.standings?.length ?? null,
       frozen: account.frozen,
       confirmMs,
-      risk: riskDone.current?.kind ?? null,
-      riskMs: riskDone.current?.ms ?? null,
+      risk: accepted ? (loan ? "margin" : "short") : null,
+      riskMs: accepted?.ms ?? null,
+      borrow: loan?.borrowed ?? null,
     });
     const err = await actions.placeOrder(
       {
@@ -339,7 +370,7 @@ function TicketForm({
       setBusy(false);
       actions.log("order_failed", { slot: request.slot, reason: err.slice(0, 200) });
       setError(err);
-      setStage("edit");
+      backToEdit();
       // a corrected order is a new order
       clientRef.current = newOrderRef();
       return;
@@ -359,12 +390,26 @@ function TicketForm({
     ...(cfg.commission > 0 ? ([["Commission", centsText(cfg.commission)]] as [string, string][]) : []),
   ];
   const totalLabel = buyish(side) ? "Estimated cost" : "Estimated proceeds";
-  const after: [string, string] | null =
-    bpAfter != null
-      ? ["Buying power after", centsText(bpAfter)]
-      : closingSide && estShares != null
-        ? ["Shares left after", sharesText(Math.max(0, available - estShares))]
-        : null;
+  // where the money comes from, and what is left
+  const leftAfter: [string, string][] = [];
+  if (loan) {
+    leftAfter.push(["From your cash", centsText(loan.fromCash)], ["Loan", centsText(loan.borrowed)]);
+  } else if (after && bpAfter != null && side === "buy" && account.borrowing) {
+    leftAfter.push(["Cash left after", centsText(Math.min(ownCash(after, params), bpAfter))]);
+  } else if (bpAfter != null) {
+    leftAfter.push(["Buying power after", centsText(bpAfter)]);
+  }
+  if (closingSide && estShares != null) {
+    leftAfter.push(["Shares left after", sharesText(Math.max(0, available - estShares))]);
+  }
+  if (after && side === "sell" && loanOf(account.projected.cash) > 0) {
+    leftAfter.push(["Loan left after", centsText(loanOf(after.cash))]);
+  }
+  const moneyRows = leftAfter.map(([k, v]) => (
+    <Row key={k} label={k}>
+      <span className={k === "Loan" ? "font-semibold text-brand-strong" : undefined}>{v}</span>
+    </Row>
+  ));
   const cta = buyish(side) ? "buy" : "sell";
   const lasts = type !== "market" && gtc ? "Until it fills or you cancel it" : `This ${noun} only`;
 
@@ -536,7 +581,7 @@ function TicketForm({
             <Row label={totalLabel} strong>
               {estTotal != null ? centsText(estTotal) : "—"}
             </Row>
-            {after ? <Row label={after[0]}>{after[1]}</Row> : null}
+            {moneyRows}
           </dl>
 
           {check && !check.ok ? <Problem>{capitalize(check.reason)}</Problem> : null}
@@ -549,13 +594,23 @@ function TicketForm({
           {cooling ? <CooldownNote secs={coolSecs} /> : null}
 
           <Btn variant={cta} size="lg" className="w-full" disabled={!canSubmit} onClick={advance}>
-            {busy ? "Placing…" : review ? "Review order" : "Place order"}
+            {busy ? "Placing…" : loan ? "Review loan" : review ? "Review order" : "Place order"}
           </Btn>
           <p className="text-center text-xs text-ink-muted">
             {closingSide ? (
               <>
                 <span className="num font-semibold text-ink">{sharesText(available)}</span> shares available to{" "}
                 {side === "sell" ? "sell" : "cover"}
+              </>
+            ) : side === "buy" && account.borrowing ? (
+              <>
+                <span className="num font-semibold text-ink">{centsText(account.cashToSpend)}</span> of your own cash
+                to spend
+                {account.canBorrow >= 1 ? (
+                  <span className="block text-ink-subtle">
+                    Type more to borrow up to <span className="num">{centsText(account.canBorrow)}</span>
+                  </span>
+                ) : null}
               </>
             ) : (
               <>
@@ -574,10 +629,10 @@ function TicketForm({
             </Btn>
           ) : null}
         </fieldset>
-      ) : stage === "risk" && risk ? (
+      ) : stage === "risk" ? (
         <div className="space-y-3 px-4 pb-4 pt-3">
-          <Notice tone="warn" title={RISK_TEXT[risk].title}>
-            <p className="mt-1">{RISK_TEXT[risk].body}</p>
+          <Notice tone="warn" title={SHORT_RISK.title}>
+            <p className="mt-1">{SHORT_RISK.body}</p>
           </Notice>
           <OrderLine summary={summary} />
           {cooling ? <CooldownNote secs={coolSecs} /> : null}
@@ -586,9 +641,9 @@ function TicketForm({
             className="w-full"
             disabled={!canSubmit}
             onClick={() => {
-              const ms = riskAt.current ? Date.now() - riskAt.current : 0;
-              riskDone.current = { kind: risk, ms };
-              actions.log("risk_accepted", { slot: request.slot, kind: risk, ms });
+              const ms = shortAt.current ? Date.now() - shortAt.current : 0;
+              shortDone.current = { ms };
+              actions.log("risk_accepted", { slot: request.slot, kind: "short", ms });
               toReviewOrPlace();
             }}
           >
@@ -602,8 +657,8 @@ function TicketForm({
             onClick={() => {
               actions.log("risk_declined", {
                 slot: request.slot,
-                kind: risk,
-                ms: riskAt.current ? Date.now() - riskAt.current : null,
+                kind: "short",
+                ms: shortAt.current ? Date.now() - shortAt.current : null,
               });
               setStage("edit");
             }}
@@ -624,7 +679,7 @@ function TicketForm({
                 {centsText(estTotal)}
               </Row>
             ) : null}
-            {bpAfter != null ? <Row label="Buying power after">{centsText(bpAfter)}</Row> : null}
+            {moneyRows}
           </dl>
           {knobs.typed_confirmation ? (
             <div>
@@ -657,7 +712,7 @@ function TicketForm({
             className="w-full"
             disabled={busy}
             onClick={() => {
-              setStage("edit");
+              backToEdit();
               const ms = reviewAt.current ? Date.now() - reviewAt.current : null;
               actions.log("ticket_back", { slot: request.slot, ms });
               if (knobs.typed_confirmation) {
@@ -669,6 +724,42 @@ function TicketForm({
           </Btn>
         </div>
       )}
+      {loanOpen && loan ? (
+        <LoanDialog
+          step={review && stage !== "review" ? "review" : "place"}
+          plan={loan}
+          cfg={cfg}
+          summary={summary}
+          afterOpenOrders={account.projected.cash !== account.balances.cash}
+          mayNotFill={type !== "market"}
+          blocked={
+            !tradingOpen
+              ? `Trading is closed for this ${noun}.`
+              : cooling
+                ? `Next order in ${coolSecs} s`
+                : null
+          }
+          detail={{ slot: request.slot, from: "ticket" }}
+          log={actions.log}
+          onAgree={(agreed) => {
+            loanDone.current = agreed;
+            setLoanOpen(false);
+            if (stage === "review") void place();
+            else toReviewOrPlace();
+          }}
+          onBack={() => setLoanOpen(false)}
+          // it fills in an amount, so it goes where the amount buttons go
+          onUseCash={
+            side === "buy" && knobs.amount_chips && chipBase >= (dollars ? 1 : 1e-4)
+              ? () => {
+                  pickChip(1);
+                  setLoanOpen(false);
+                  backToEdit();
+                }
+              : undefined
+          }
+        />
+      ) : null}
     </div>
   );
 }

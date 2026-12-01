@@ -188,33 +188,15 @@ export function checkOrder(d: OrderDraft, ctx: OrderContext): OrderCheck {
   return { ok: true, quantity: qty, reserve };
 }
 
-export type RiskWarning = "short" | "margin";
-
 /**
- * The risk warning an order needs where the friction profile asks for one
- * (knob risk_disclosure): a short sale, whose loss has no ceiling, or a buy
- * that costs more than the cash on hand and so borrows the rest. Null otherwise.
+ * The risks a student accepts before an order goes in. "margin" is the loan
+ * popup, which every friction profile shows (./loan). "short" is the warning
+ * below, which only appears where the profile asks for it (knob
+ * risk_disclosure). No order needs both: a short sale brings cash in.
  */
-export function riskWarning(
-  side: OrderSide,
-  estimatedCost: number | null,
-  cash: number,
-  marginEnabled: boolean,
-): RiskWarning | null {
-  if (side === "sell_short") return "short";
-  if (side === "buy" && marginEnabled && estimatedCost != null && estimatedCost > Math.max(0, cash) + 0.005) {
-    return "margin";
-  }
-  return null;
-}
+export type RiskKind = "short" | "margin";
 
-export const RISK_TEXT: Record<RiskWarning, { title: string; body: string }> = {
-  short: {
-    title: "A short sale can lose more than you have",
-    body: "You sell borrowed shares and must buy them back later. If the price rises there is no limit to what that costs, and a borrow fee is charged every day.",
-  },
-  margin: {
-    title: "This order borrows money",
-    body: "It costs more than your cash, so the rest is a loan that charges interest every day. Losses grow faster on borrowed money, and if your account falls too far your largest holding is sold at the close.",
-  },
+export const SHORT_RISK = {
+  title: "A short sale can lose more than you have",
+  body: "You sell borrowed shares and must buy them back later. If the price rises there is no limit to what that costs, and a borrow fee is charged every day.",
 };

@@ -284,7 +284,9 @@ previews, documented in a new "Paper trading" section of `MECHANICS.md`.
   longs, 30% on shorts, host-adjustable. Daily interest on the loan. Checked at
   each day's close in the replay. A breach force-liquidates at that close
   (largest position first, document the rule) and tells the student what
-  happened and why.
+  happened and why. *(2026-12-01: the owner kept borrowing but wanted it to be a
+  deliberate choice. Max now spends only the student's own cash, and a popup
+  explains each loan before it is taken: MECHANICS.md, "Loans".)*
 - **Shorting (if enabled):** proceeds held as collateral, daily borrow fee
   (configurable, small default), same maintenance check. NLV below zero is
   possible only through gaps; decide the behavior in plan (section 13).
@@ -403,7 +405,8 @@ This is not decoration. It is the reason the section exists.
   - **Standard:** ticket, then review step, no celebration.
   - **High** (Fidelity-like and beyond): full ticket, separate review page,
     typed confirmation of quantity, a short cooldown between orders, a
-    risk disclosure before margin or short orders, no social or mover lists.
+    risk disclosure before short orders (since 2026-12-01 every profile gets the
+    loan popup, so loans are no longer part of this), no social or mover lists.
 - Assignment: one profile for the whole session in v1. Build the data model so
   per-player random assignment (balanced, stored server-side, hidden from
   students, visible to host) can be switched on, because between-subjects

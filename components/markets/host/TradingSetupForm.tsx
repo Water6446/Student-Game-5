@@ -411,6 +411,7 @@ export function TradingSetupForm({ supabase }: { supabase: SupabaseClient }) {
               <Group title="Margin">
                 <SwitchRow
                   label="Let students borrow to buy (margin)"
+                  hint="Students see what each loan costs and must agree to it first."
                   checked={flags.margin_enabled}
                   onChange={setFlag("margin_enabled")}
                 />

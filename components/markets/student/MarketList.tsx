@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clsx } from "@/components/clsx";
 import { Hourglass, Search } from "@/components/icons";
 import { useToast } from "@/components/Toast";
@@ -8,7 +8,8 @@ import { Sparkline } from "@/components/markets/Sparkline";
 import { Btn, Change, DeskInput, Options, Skel, Switcher } from "@/components/markets/ui";
 import { useCountdown } from "@/components/markets/use-countdown";
 import { formatGameDate, periodNoun } from "@/lib/markets/clock";
-import { centsText, priceText } from "@/lib/markets/format";
+import { centsText, orderSummary, priceText } from "@/lib/markets/format";
+import { loanCovered, orderLoan } from "@/lib/markets/trading/loan";
 import { checkOrder, marginParams } from "@/lib/markets/trading/orders";
 import { decisionContext, quickBuyAmounts, type ScreenLayout } from "@/lib/markets/trading/context";
 import {
@@ -20,6 +21,7 @@ import {
   type MarketSort,
 } from "@/lib/markets/trading/view";
 import { cooldownEndsAt } from "@/lib/research/friction";
+import { LoanDialog } from "./LoanDialog";
 import type { TradingActions, TradingModel } from "./model";
 import { capitalize, newOrderRef } from "./shared";
 
@@ -39,6 +41,7 @@ const wholeDollars = (n: number) => "$" + n.toLocaleString("en-US");
  * what the class is buying show only where their knobs are on. With the
  * one_tap_buy knob every row gets a Buy button that places a market order for
  * the chosen amount straight away, with no ticket (the low friction profile).
+ * Only an order that needs a loan stops first, for the loan popup.
  */
 export function MarketList({
   model,
@@ -201,6 +204,7 @@ export function MarketList({
           </>
         )}
       </div>
+      {quick.loanDialog}
     </div>
   );
 }
@@ -312,13 +316,15 @@ interface QuickBuy {
   setAmount: (n: number) => void;
   busy: number | null;
   coolSecs: number;
-  buy: (l: Listing) => Promise<void>;
+  buy: (l: Listing) => void;
+  loanDialog: ReactNode;
 }
 
 /**
  * A market buy for a preset dollar amount, checked by the same place_order
  * mirror as the ticket and carrying the same decision context (from:
- * "quick_buy"). The cooldown still applies: the server enforces it.
+ * "quick_buy"). The cooldown still applies (the server enforces it), and so
+ * does the loan popup.
  */
 function useQuickBuy(model: TradingModel, actions: TradingActions, layout: ScreenLayout): QuickBuy {
   const { cfg, knobs, account } = model;
@@ -329,7 +335,41 @@ function useQuickBuy(model: TradingModel, actions: TradingActions, layout: Scree
   const coolSecs = useCountdown(cooldownEndsAt(model.lastOrderAt, knobs.cooldown_seconds)) ?? 0;
   const on = knobs.one_tap_buy && model.phase === "open" && model.ready && !account.frozen;
 
-  async function buy(l: Listing) {
+  /** What the server would say about this buy, and the loan it would need. */
+  function look(l: Listing, notional: number) {
+    const last = l.quote?.last ?? 0;
+    const params = marginParams(cfg);
+    const draft = { side: "buy", type: "market", notional } as const;
+    const check = checkOrder(draft, {
+      last,
+      position: model.positions.find((p) => p.slot === l.slot)?.quantity ?? 0,
+      pendingClose: 0,
+      marks: {
+        lmv: account.longValue,
+        smv: account.shortValue,
+        equity: account.cash + account.longValue - account.shortValue,
+      },
+      openReserves: account.reserved,
+      params,
+      shortingEnabled: cfg.shorting_enabled,
+      frozen: account.frozen,
+    });
+    return { check, loan: check.ok ? orderLoan(account.projected, draft, last, params) : null };
+  }
+
+  // the buy waiting on the loan popup, which keeps up with the account
+  const [asking, setAsking] = useState<{ slot: number; amount: number } | null>(null);
+  const askedFor = asking ? model.listings.find((l) => l.slot === asking.slot) ?? null : null;
+  const loan = on && asking && askedFor ? look(askedFor, asking.amount).loan : null;
+  useEffect(() => {
+    if (asking && !loan) setAsking(null);
+  }, [asking, loan]);
+
+  function buy(l: Listing) {
+    void send(l, amount, null);
+  }
+
+  async function send(l: Listing, amount: number, agreed: { borrow: number; ms: number } | null) {
     if (busy != null) return;
     if (coolSecs > 0) {
       actions.log("cooldown_blocked", { slot: l.slot, seconds: coolSecs, where: "quick_buy" });
@@ -338,27 +378,14 @@ function useQuickBuy(model: TradingModel, actions: TradingActions, layout: Scree
     }
     const last = l.quote?.last ?? 0;
     const position = model.positions.find((p) => p.slot === l.slot);
-    const marks = {
-      lmv: account.longValue,
-      smv: account.shortValue,
-      equity: account.cash + account.longValue - account.shortValue,
-    };
-    const check = checkOrder(
-      { side: "buy", type: "market", quantity: null, notional: amount, limit: null, stop: null },
-      {
-        last,
-        position: position?.quantity ?? 0,
-        pendingClose: 0,
-        marks,
-        openReserves: account.reserved,
-        params: marginParams(cfg),
-        shortingEnabled: cfg.shorting_enabled,
-        frozen: account.frozen,
-      },
-    );
+    const { check, loan: needed } = look(l, amount);
     if (!check.ok) {
       actions.log("order_failed", { slot: l.slot, reason: check.reason.slice(0, 200), from: "quick_buy" });
       toast(capitalize(check.reason), { tone: "error" });
+      return;
+    }
+    if (!loanCovered(needed, agreed?.borrow ?? null)) {
+      setAsking({ slot: l.slot, amount });
       return;
     }
     setBusy(l.slot);
@@ -387,6 +414,7 @@ function useQuickBuy(model: TradingModel, actions: TradingActions, layout: Scree
         secondsLeft: null,
         nlv: account.nlv,
         cash: account.cash,
+        cashToSpend: account.cashToSpend,
         buyingPower: account.buyingPower,
         position: position?.quantity ?? 0,
         unrealized: position?.unrealized ?? 0,
@@ -397,6 +425,9 @@ function useQuickBuy(model: TradingModel, actions: TradingActions, layout: Scree
         rank: me?.rank ?? null,
         classSize: model.standings?.length ?? null,
         frozen: account.frozen,
+        risk: needed ? "margin" : null,
+        riskMs: agreed?.ms ?? null,
+        borrow: needed?.borrowed ?? null,
       }),
     );
     setBusy(null);
@@ -409,7 +440,36 @@ function useQuickBuy(model: TradingModel, actions: TradingActions, layout: Scree
     toast(`Order placed: Buy ${centsText(amount)} of ${l.ticker}`, { tone: "success" });
   }
 
-  return { on, amounts, amount, setAmount, busy, coolSecs, buy };
+  const loanDialog =
+    asking && askedFor && loan ? (
+      <LoanDialog
+        step="place"
+        plan={loan}
+        cfg={cfg}
+        summary={orderSummary(
+          {
+            side: "buy",
+            order_type: "market",
+            quantity: null,
+            notional: asking.amount,
+            limit_price: null,
+            stop_price: null,
+          },
+          askedFor.ticker,
+        )}
+        afterOpenOrders={account.projected.cash !== account.balances.cash}
+        blocked={coolSecs > 0 ? `Next order in ${coolSecs} s` : null}
+        detail={{ slot: asking.slot, from: "quick_buy" }}
+        log={actions.log}
+        onAgree={(agreed) => {
+          setAsking(null);
+          void send(askedFor, asking.amount, agreed);
+        }}
+        onBack={() => setAsking(null)}
+      />
+    ) : null;
+
+  return { on, amounts, amount, setAmount, busy, coolSecs, buy, loanDialog };
 }
 
 function QuickBuyBar({ quick }: { quick: QuickBuy }) {
@@ -439,7 +499,7 @@ function QuickBuyButton({ quick, l }: { quick: QuickBuy; l: Listing }) {
       variant="buy"
       size="sm"
       className="min-w-[3.5rem]"
-      onClick={() => void quick.buy(l)}
+      onClick={() => quick.buy(l)}
       disabled={quick.busy != null}
       aria-label={`Buy ${centsText(quick.amount)} of ${l.ticker}`}
     >

@@ -17,6 +17,7 @@ import type {
   OrderSide,
   SessionInstrumentRow,
 } from "../db";
+import { afterOpenOrders, fallToForcedSale, loanOf, ownCash, type Balances } from "./loan";
 import { buyingPower, freeEquity, marginParams, marksOf } from "./orders";
 import type { TradingConfig } from "./config";
 
@@ -113,6 +114,8 @@ export interface AccountView {
   /** cash on hand; negative means a margin loan */
   cash: number;
   marginLoan: number;
+  /** with a loan: how far the stocks owned can fall before a forced sale (see ./loan) */
+  fallToSale: number | null;
   longValue: number;
   shortValue: number;
   /** held by open buy and short orders */
@@ -121,6 +124,18 @@ export interface AccountView {
   free: number;
   /** the largest market buy the server would accept now */
   buyingPower: number;
+  /** whether this game lends money for buys */
+  borrowing: boolean;
+  /** the largest market buy that needs no loan, open orders counted: all of
+      the buying power when the game lends nothing */
+  cashToSpend: number;
+  /** the rest of the buying power, which a buy can only use by borrowing */
+  canBorrow: number;
+  /** the student's own cash that open orders would take (negative: they add some) */
+  cashForOrders: number;
+  /** the account now, and once its open orders fill: what ./loan works from */
+  balances: Balances;
+  projected: Balances;
   frozen: boolean;
   sharpe: number | null;
   maxDrawdown: number;
@@ -135,31 +150,51 @@ export function accountView(
 ): AccountView {
   const start = cfg.starting_wealth;
   const cash = account ? Number(account.cash) : start;
-  const price = new Map(listings.map((l) => [l.slot, l.quote?.last]));
+  const lastOf = lastPrices(listings);
   const marks = marksOf(
     cash,
     positions.map((p) => ({ slot: p.slot, quantity: Number(p.quantity) })),
-    (slot) => price.get(slot) ?? undefined,
+    (slot) => lastOf(slot) ?? undefined,
   );
   const reserved = orders.filter((o) => o.status === "open").reduce((s, o) => s + Number(o.reserved), 0);
   const params = marginParams(cfg);
   const nlv = account ? Number(account.nlv) : start;
+  const power = account?.frozen ? 0 : buyingPower(marks, params, reserved);
+  const balances: Balances = { cash, lmv: marks.lmv, smv: marks.smv };
+  const projected = afterOpenOrders(balances, orders, lastOf, params);
+  const borrowing = params.im < 1;
+  const cashToSpend = borrowing ? Math.min(ownCash(projected, params), power) : power;
+  const marginLoan = loanOf(cash);
   return {
     nlv,
     startingCash: start,
     change: nlv - start,
     changePct: start > 0 ? nlv / start - 1 : 0,
-    cash,
-    marginLoan: cash < 0 ? -cash : 0,
+    // spending it all can leave a fraction of a cent either way
+    cash: Math.abs(cash) < 0.005 ? 0 : cash,
+    marginLoan,
+    fallToSale: marginLoan > 0 ? fallToForcedSale(balances, params) : null,
     longValue: marks.lmv,
     shortValue: marks.smv,
     reserved,
     free: Math.max(0, freeEquity(marks, params, reserved)),
-    buyingPower: account?.frozen ? 0 : buyingPower(marks, params, reserved),
+    buyingPower: power,
+    borrowing,
+    cashToSpend,
+    canBorrow: power - cashToSpend,
+    cashForOrders: balances.cash - 2 * balances.smv - (projected.cash - 2 * projected.smv),
+    balances,
+    projected,
     frozen: account?.frozen ?? false,
     sharpe: account?.sharpe == null ? null : Number(account.sharpe),
     maxDrawdown: account ? Number(account.max_drawdown) : 0,
   };
+}
+
+/** Each slot's last price, for the loan estimates. */
+export function lastPrices(listings: Listing[]): (slot: number) => number | null {
+  const price = new Map(listings.map((l) => [l.slot, l.quote?.last ?? null]));
+  return (slot) => price.get(slot) ?? null;
 }
 
 /** Shares already promised to open closing orders of this side on this slot. */
