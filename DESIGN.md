@@ -648,9 +648,20 @@ exact colours or copy.
   returns the desktop to the account. The first stock adds an entry, the next
   ones replace it.
 - **Order ticket:** label left, control right; estimated price, shares and cost
-  (bold); a full-width action; buying power under it. A refusal gives the
-  server's reason. Friction steps (review, risk warning, typed amount, cooldown)
+  (bold); a full-width action; under it the student's own cash to spend, or
+  buying power where the game lends nothing. A refusal gives the server's
+  reason. Friction steps (review, short-sale warning, typed amount, cooldown)
   replace the ticket's contents in place, never a second dialog.
+- **Loan popup (`LoanDialog`), the one exception:** anything that takes out a
+  loan or adds to one stops here first, at every friction level (MECHANICS.md,
+  "Loans"). It is a popup on purpose: borrowing is the one step that should
+  interrupt. A bottom sheet on a phone, centered from `sm`; amber icon, a bar of
+  cash (blue) and loan (amber) whose colours also key the figures under it, then
+  short lines in this order's own numbers. The main button names the amount
+  ("Borrow $9,980.01 and place order"), never "OK". Focus starts on Go back;
+  Escape and a click outside also go back. Its buttons never scroll away, and
+  taps on the main button or outside do nothing for the first half second, so a
+  double tap cannot answer it.
 - **Host:** the class chart over the standings, and a right-hand panel with the
   one main action at the top (first on phones). Session settings, research data
   and the real dates are collapsed under it; Finish early and Delete session

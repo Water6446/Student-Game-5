@@ -11,6 +11,7 @@ import { formatGameDate, periodCode, periodNoun, periodPlural } from "@/lib/mark
 import { axisMoney, centsText, percentText, returnText } from "@/lib/markets/format";
 import { consentStatusLine } from "@/lib/research/consent";
 import type { ScreenLayout } from "@/lib/markets/trading/context";
+import { fallText, loanRateText } from "@/lib/markets/trading/loan";
 import {
   accountRanges,
   accountSeries,
@@ -259,6 +260,8 @@ export function FrozenNotice({ model, className }: { model: TradingModel; classN
 /** Where the account's money is, and its risk figures. */
 export function AccountSummary({ model }: { model: TradingModel }) {
   const { account, cfg } = model;
+  // with borrowing on, an order holds only part of its cost: show the cash instead
+  const cashNeeded = account.borrowing ? account.cashForOrders : 0;
   return (
     <section className="pb-3">
       <PaneHead title="Account summary" />
@@ -270,7 +273,10 @@ export function AccountSummary({ model }: { model: TradingModel }) {
           </Row>
         ) : null}
         {account.marginLoan > 0 ? (
-          <Row label="Margin loan" info="Borrowed cash. It is charged interest.">
+          <Row
+            label="Margin loan"
+            info={`Money you borrowed. It costs ${loanRateText(cfg.borrow_spread)}, and selling stock pays it back.`}
+          >
             <span className="text-brand-strong">{centsText(-account.marginLoan)}</span>
           </Row>
         ) : (
@@ -284,12 +290,36 @@ export function AccountSummary({ model }: { model: TradingModel }) {
         <Row label="Account value" strong className="border-t-hair border-line">
           {centsText(account.nlv)}
         </Row>
-        {account.reserved > 0 ? (
+        {account.fallToSale != null ? (
+          <Row
+            label="Forced sale if stocks fall"
+            info="If your stocks fall this much together, the game closes your largest position at that day's close. Interest brings it closer."
+          >
+            <span className="text-brand-strong">{fallText(account.fallToSale)}</span>
+          </Row>
+        ) : null}
+        {cashNeeded >= 0.005 ? (
+          <Row label="Cash needed for open orders">{centsText(cashNeeded)}</Row>
+        ) : account.reserved > 0 ? (
           <Row label="Held for open orders">{centsText(account.reserved)}</Row>
+        ) : null}
+        {account.borrowing ? (
+          <>
+            <Row label="Cash to spend" info="Your own cash, after open orders and what backs any shorts.">
+              {centsText(account.cashToSpend)}
+            </Row>
+            <Row label="Can borrow up to" info="Nothing is borrowed until you agree to a loan.">
+              {centsText(account.canBorrow)}
+            </Row>
+          </>
         ) : null}
         <Row
           label="Buying power"
-          info={cfg.margin_enabled ? "The most you can buy now, margin included." : "The most you can buy now, in cash."}
+          info={
+            account.borrowing
+              ? "The most you can buy now: your cash to spend plus what you can borrow."
+              : "The most you can buy now, in cash."
+          }
         >
           {centsText(account.buyingPower)}
         </Row>

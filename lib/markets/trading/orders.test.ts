@@ -7,7 +7,6 @@ import {
   marksOf,
   orderReserve,
   referencePrice,
-  riskWarning,
   sharesForNotional,
   type OrderContext,
 } from "./orders";
@@ -123,19 +122,5 @@ describe("checkOrder (mirrors place_order)", () => {
     expect(reason({ side: "buy", type: "market", quantity: 1 }, fresh({ frozen: true }))).toBe(
       "your account is frozen: you can only close positions",
     );
-  });
-});
-
-describe("the risk warning", () => {
-  it("covers every short sale and a buy that borrows", () => {
-    expect(riskWarning("sell_short", 100, 5000, true)).toBe("short");
-    expect(riskWarning("sell_short", 100, 5000, false)).toBe("short");
-    expect(riskWarning("buy", 6000, 5000, true)).toBe("margin");
-    expect(riskWarning("buy", 100, -50, true)).toBe("margin");
-    expect(riskWarning("buy", 5000, 5000, true)).toBeNull();
-    expect(riskWarning("buy", 6000, 5000, false)).toBeNull();
-    expect(riskWarning("sell", 6000, 0, true)).toBeNull();
-    expect(riskWarning("buy_to_cover", 6000, 0, true)).toBeNull();
-    expect(riskWarning("buy", null, 0, true)).toBeNull();
   });
 });

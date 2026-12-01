@@ -35,7 +35,7 @@ export function StockPage({
   const listing = model.listings.find((l) => l.slot === slot) ?? null;
   const qty = model.positions.find((p) => p.slot === slot)?.quantity ?? 0;
   const openOrders = model.orders.filter((o) => o.slot === slot && o.status === "open");
-  const { busyId, error, cancel } = useCancelOrder(actions);
+  const { busyId, error, cancel, loanDialog } = useCancelOrder(model, actions);
   const backRef = useRef<HTMLButtonElement>(null);
 
   // Focus comes in with the page and goes back to the row that opened it.
@@ -87,7 +87,7 @@ export function StockPage({
                   placed={`${periodNoun(model.cfg.period)} ${o.placed_round}`}
                   canCancel={model.phase === "open"}
                   busy={busyId === o.id}
-                  onCancel={() => void cancel(o.id)}
+                  onCancel={() => cancel(o.id)}
                 />
               ))}
             </div>
@@ -118,6 +118,7 @@ export function StockPage({
           </div>
         </div>
       </div>
+      {loanDialog}
     </div>
   );
 }

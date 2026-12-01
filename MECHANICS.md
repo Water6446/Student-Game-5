@@ -508,7 +508,8 @@ accepted only if free ≥ that reserve
 - **Buying power** shown to students is `free / (im + spread/2)`, minus the
   commission: about 2× equity with margin, 1× without. An open order keeps its
   reserve until it fills, is cancelled or expires, so the same buying power
-  cannot be spent twice.
+  cannot be spent twice. With margin on, the screens lead with the student's
+  own cash instead (see Loans).
 - **Closing orders** (sell a long, buy to cover a short) reserve nothing. They
   are capped at the shares held minus shares already in open closing orders, so
   a protective stop can only be placed once the position exists (the round
@@ -529,16 +530,71 @@ in 0038, mirrored by
 stores its whole config when it is created, so games made before 0038 keep
 their 90 s timer and $100,000, and so does **Run again** on them.
 
+### Loans (display only; [lib/markets/trading/loan.ts](lib/markets/trading/loan.ts))
+
+With margin on, the server accepts a buy bigger than the student's cash and the
+rest becomes a loan. The screens make that a decision, never a side effect.
+None of this changes what the server accepts or charges.
+
+- **A loan is negative cash,** exactly what the engine charges margin interest
+  on. Anything under half a cent is rounding.
+- **Open orders count,** because nothing fills until the period plays out: each
+  order is judged on the account as it will be once the open ones fill. Every
+  open buy and cover counts, whatever its type, since it may need the cash.
+  Sales and shorts count only as **market** orders: those all fill before day 1,
+  so their money is there before any interest is charged. A limit or stop sale
+  may never fill. Estimated prices: the last close ± half the spread (market);
+  the limit; or for a stop, whichever of the stop and the last close is worse,
+  ± half the spread. Commission is included.
+- **Cash to spend** = `min(cash − 2 × short value − commission, buying power)`
+  on that account (0 when frozen): short-sale proceeds are not the student's to
+  spend, and each short is backed by as much again. **25% / 50% / Max on a buy
+  are shares of this, so they never borrow** ($10,000 in a new default game, not
+  $19,980.01). To borrow, the student types more. **Can borrow up to** is the
+  rest of the buying power. With margin off, cash to spend is simply the buying
+  power. Shorts still use the buying power (in dollars, × `1 − spread/2`, since
+  a short sells below the last close) and closing orders the shares held.
+- **The popup** (`LoanDialog`) comes before anything that takes out a loan or
+  adds to one, **at every friction level**, and must be agreed to each time:
+  - **a buy or a cover in the ticket**, before the review screen. Placing the
+    order checks again: if the account changed and it now borrows more than was
+    agreed to, the popup comes back. Editing the order forgets the agreement;
+  - **a one-tap Buy**;
+  - **cancelling a market sale** that other open orders were counting on. A sale
+    that would only have paid back an existing loan does not ask.
+
+  It shows the cost, the part from cash, the loan, and the total owed if there
+  was a loan already. Then, for the account after the order: the interest, with
+  what `borrow_spread` alone comes to each period on the whole loan (the T-bill
+  rate is left out because it would date the game); what a 10% move in the
+  stocks does to the account (`long value / equity`); how far the stocks can
+  fall before a forced sale; and that sales pay the loan back. "Use only my
+  cash" fills in Max. It appears only where the amount buttons do, because it is
+  one of them.
+- **The fall that forces a sale,** shorts unchanged and interest left out (it
+  brings the sale closer, so the screens say "about" and round down):
+
+  ```
+  (equity − 25% × long − 30% × short) / ((1 − 25%) × long)
+  ```
+
+  About 33% for an account that borrowed as much as it could. The account
+  summary shows it whenever there is a loan.
+- **Positions, Account total:** its gain or loss is the whole account's change
+  since the start, not the open positions' alone. "Other gains and costs" (past
+  sales, dividends, interest and fees) is the difference, so the column adds up.
+
 ### The student's screens (display only; [lib/markets/trading/view.ts](lib/markets/trading/view.ts))
 
 - **Change** on the market board is over the last revealed period, or over the
   past year before Year 1. **52-week range** is the high and low of the past
   365 days; **dividend yield** is the past year's dividends over the last price.
-- **The ticket's estimate** fills at `p × (1 ± spread/2)` for a market order,
-  `stop × (1 ± spread/2)` for a stop and the limit for a limit or stop-limit:
-  what the order would cost if it filled at once. "Buying power after" is the
-  place_order mirror with this order's reserve added, so the ticket refuses
-  exactly what the server would, in the server's words.
+- **The ticket's estimate** uses the prices under Loans and includes the
+  commission. Under it: for a buy with margin on, "From your cash" and "Loan",
+  or "Cash left after" when it needs no loan; for a short (and a buy with margin
+  off) "Buying power after", the place_order mirror with this order's reserve
+  added; for a closing order, the shares left, and the loan left after a sale.
+  The ticket refuses exactly what the server would, in the server's words.
 - **Positions** show value and unrealized gain at the last close; a short's value
   is negative. The account value shown is always the server's, never summed in
   the browser.
@@ -587,7 +643,7 @@ switch (`lib/research/friction.ts`, mirrored by `_friction_preset` and
 | `amount_chips` | on | on | off | 25% / 50% / Max (All when closing) in the ticket |
 | `review_step` | off | on | on | a review screen between the ticket and Place order |
 | `typed_confirmation` | off | off | on | the amount typed again on the review screen; it brings the review screen even when `review_step` is off |
-| `risk_disclosure` | off | off | on | a warning to accept before a short sale, or a buy whose estimated cost is more than the cash (a margin buy) |
+| `risk_disclosure` | off | off | on | a warning to accept before a short sale. Loans are not part of this knob: the loan popup is on at every level (see Loans) |
 | `cooldown_seconds` | 0 | 0 | 30 | seconds between orders, counted from the last placed order |
 | `celebrate_fills` | on | off | off | confetti on a winning period with fills |
 | `show_movers` | on | on | off | the biggest risers and fallers on the market board |
@@ -616,6 +672,13 @@ switch (`lib/research/friction.ts`, mirrored by `_friction_preset` and
   `risk_declined`, `cooldown_blocked`, `quick_buy`, `celebration_shown`. The
   order's decision context adds `confirm_ms`, `risk` and `risk_ms`, and a
   one-tap order says `from: "quick_buy"`.
+- **The loan popup logs the same `risk_*` events** in every arm, with
+  `kind: "margin"` (the short-sale warning is `kind: "short"`), the loan
+  (`borrow`) and where it came up (`from`: `ticket`, `quick_buy` or `cancel`).
+  `risk_declined` adds `to`: `back`, or `cash` for "Use only my cash". An order
+  that borrows carries `risk: "margin"`, `risk_ms` and `borrow` in its context,
+  and every order carries `cash_to_spend`. A ticket left with the popup open is
+  abandoned at stage `loan`.
 
 **Research mode** (`config.research_mode`): each student sees a consent screen
 before play (both answers look the same and both lead into the game; wording in

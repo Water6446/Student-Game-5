@@ -10,6 +10,7 @@ import type {
   SessionInstrumentRow,
 } from "../db";
 import { TRADING_DEFAULTS } from "./config";
+import { orderLoan } from "./loan";
 import { buyingPower, marginParams } from "./orders";
 import {
   accountRanges,
@@ -151,6 +152,48 @@ describe("accountView", () => {
     const v = accountView(null, [], listings, [], cfg);
     expect(v.nlv).toBe(cfg.starting_wealth);
     expect(v.change).toBe(0);
+  });
+
+  it("keeps a student's own cash apart from what they could borrow", () => {
+    const v = accountView(null, [], listings, [], TRADING_DEFAULTS);
+    expect(v).toMatchObject({ borrowing: true, cashToSpend: 10_000, marginLoan: 0, fallToSale: null });
+    expect(v.cashToSpend + v.canBorrow).toBeCloseTo(v.buyingPower, 6);
+    expect(v.canBorrow).toBeGreaterThan(9_900);
+  });
+
+  it("counts open orders, so Max twice never borrows", () => {
+    const buy = order({ order_type: "market", quantity: null, notional: 10_000, limit_price: null, reserved: 5_005 });
+    const v = accountView(null, [], listings, [buy], TRADING_DEFAULTS);
+    expect(v.cashToSpend).toBeCloseTo(0, 6);
+    expect(v.canBorrow).toBeCloseTo(v.buyingPower, 6);
+    const more = { side: "buy", type: "market", notional: 100 } as const;
+    expect(orderLoan(v.projected, more, 50, marginParams(TRADING_DEFAULTS))!.borrowed).toBeCloseTo(100, 6);
+  });
+
+  it("takes the cash for open orders, a short's backing included, out of what is left to spend", () => {
+    const open = [
+      order({ id: "a", order_type: "market", quantity: null, notional: 2_000, limit_price: null, reserved: 1_001 }),
+      order({ id: "b", slot: 2, side: "sell_short", order_type: "market", quantity: 40, limit_price: null, reserved: 430.43 }),
+    ];
+    const v = accountView(null, [], listings, open, TRADING_DEFAULTS);
+    expect(v.cashForOrders).toBeGreaterThan(2_000 + 40 * 21.5);
+    expect(v.cash - v.cashForOrders).toBeCloseTo(v.cashToSpend, 6);
+  });
+
+  it("offers nothing to borrow when borrowing is off or the account is frozen", () => {
+    const off = accountView(null, [], listings, [], { ...TRADING_DEFAULTS, margin_enabled: false });
+    expect(off).toMatchObject({ borrowing: false, canBorrow: 0 });
+    expect(off.cashToSpend).toBe(off.buyingPower);
+    const frozen = accountView({ ...account, frozen: true }, positions, listings, [], cfg);
+    expect(frozen).toMatchObject({ cashToSpend: 0, canBorrow: 0 });
+  });
+
+  it("gives the fall that forces a sale once there is a loan, and ignores a fraction of a cent", () => {
+    const owing = accountView({ ...account, cash: -504, nlv: 504 }, [pos(1, 20, 1000)], listings, [], cfg);
+    expect(owing.marginLoan).toBe(504);
+    expect(owing.fallToSale).toBeCloseTo((504 - 0.25 * 1008) / (0.75 * 1008), 9);
+    const dust = accountView({ ...account, cash: -0.0004 }, [pos(1, 20, 1000)], listings, [], cfg);
+    expect(dust).toMatchObject({ cash: 0, marginLoan: 0, fallToSale: null });
   });
 });
 

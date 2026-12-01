@@ -131,7 +131,9 @@ vitest and `markets_selftest.sql`), `lib/research/friction.ts` and
 and the consent gate; `place_order` and `log_behavior_events` now live there),
 `stats.ts`'s `annualTurnover` is also `_trading_turnover` in 0036 (the
 end-of-game reveal, `get_trading_reveal`), and `lib/markets/db.ts`
-hand-mirrors its rows. 0037 generates a simulated market (years 2100+, md5
+hand-mirrors its rows. `lib/markets/trading/loan.ts` has no SQL twin: it works
+out when an order would borrow, for the loan popup (`LoanDialog`) that every
+friction level shows, and its tests check it against the engine. 0037 generates a simulated market (years 2100+, md5
 draws, so every database holds the same one) and adds `config.market_data`
 (`historical` | `simulated`, read with `isSimulatedMarket`) and
 `get_market_data_options`; production plays only the simulated market until

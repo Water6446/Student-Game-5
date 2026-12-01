@@ -6,6 +6,8 @@
 // It never names the friction arm: the student's screens do not know it, and
 // the server already holds it (player_conditions).
 
+import type { RiskKind } from "./orders";
+
 /**
  * Which screens the student was using. They differ in what is on screen at
  * once and in how many steps an order takes, so the log has to say.
@@ -28,6 +30,8 @@ export interface DecisionInput {
   secondsLeft: number | null;
   nlv: number;
   cash: number;
+  /** what the student could spend without borrowing: what Max offers on a buy */
+  cashToSpend: number;
   buyingPower: number;
   frozen: boolean;
   /** signed shares held in this instrument before the order */
@@ -41,9 +45,11 @@ export interface DecisionInput {
   classSize: number | null;
   /** ms spent on a typed confirmation, when there was one */
   confirmMs?: number | null;
-  /** the risk warning accepted ("short" / "margin"), and ms spent on it */
-  risk?: string | null;
+  /** the risk accepted ("short": the warning, "margin": the loan popup), and ms spent on it */
+  risk?: RiskKind | null;
   riskMs?: number | null;
+  /** the loan the order was expected to add */
+  borrow?: number | null;
 }
 
 const cents = (x: number) => Math.round(x * 100) / 100;
@@ -60,6 +66,7 @@ export function decisionContext(d: DecisionInput): Record<string, unknown> {
     seconds_left: d.secondsLeft,
     nlv: cents(d.nlv),
     cash: cents(d.cash),
+    cash_to_spend: cents(d.cashToSpend),
     buying_power: cents(d.buyingPower),
     position: d.position,
     unrealized: cents(d.unrealized),
@@ -72,6 +79,7 @@ export function decisionContext(d: DecisionInput): Record<string, unknown> {
     frozen: d.frozen,
     ...(d.confirmMs != null ? { confirm_ms: d.confirmMs } : {}),
     ...(d.risk ? { risk: d.risk, risk_ms: d.riskMs ?? null } : {}),
+    ...(d.borrow ? { borrow: cents(d.borrow) } : {}),
   };
 }
 

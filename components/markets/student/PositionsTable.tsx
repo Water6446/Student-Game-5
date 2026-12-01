@@ -1,9 +1,11 @@
 "use client";
 
 import { clsx } from "@/components/clsx";
+import { InfoTip } from "@/components/ui";
 import { Change, Empty, Tag, TD, TD_NUM, TH, TH_NUM } from "@/components/markets/ui";
 import { periodNoun } from "@/lib/markets/clock";
 import { centsText, percentText, priceText, sharesText } from "@/lib/markets/format";
+import { loanRateText } from "@/lib/markets/trading/loan";
 import { accountShare, type PositionView } from "@/lib/markets/trading/view";
 import type { TradingModel } from "./model";
 
@@ -14,7 +16,8 @@ const FROM_WIDE = "hidden min-[1440px]:table-cell";
 
 /**
  * The desk's holdings: one line each with its price, size, cost, value and
- * gain or loss, then cash and the account's total. A line opens its stock.
+ * gain or loss, then cash (or the loan), everything else the account has made
+ * or paid, and its total, so the last column adds up. A line opens its stock.
  */
 export function PositionsTable({
   model,
@@ -32,7 +35,7 @@ export function PositionsTable({
     const s = accountShare(v, account.nlv);
     return s == null ? "—" : percentText(s, 1).replace("-", "−");
   };
-  const unrealized = positions.reduce((s, p) => s + p.unrealized, 0);
+  const other = account.change - positions.reduce((s, p) => s + p.unrealized, 0);
 
   if (positions.length === 0) {
     return (
@@ -110,16 +113,47 @@ export function PositionsTable({
         ))}
         <tr className="border-b-hair border-line">
           <th scope="row" className={clsx(TD, "text-left font-medium text-ink-muted")}>
-            {account.cash < 0 ? "Margin loan" : "Cash"}
+            {account.marginLoan > 0 ? (
+              <span className="inline-flex items-center gap-1.5">
+                Margin loan
+                <InfoTip label="About your margin loan">
+                  Money you borrowed. It costs {loanRateText(model.cfg.borrow_spread)}, and selling stock pays it back.
+                </InfoTip>
+              </span>
+            ) : (
+              "Cash"
+            )}
           </th>
           <td className={clsx(TD, FROM_XL)} />
           <td className={clsx(TD, FROM_WIDE)} />
           <td className={TD} />
           <td className={clsx(TD, FROM_XL)} />
-          <td className={clsx(TD_NUM, "font-medium")}>{centsText(account.cash)}</td>
+          <td className={clsx(TD_NUM, "font-medium", account.marginLoan > 0 && "!text-brand-strong")}>
+            {centsText(account.cash)}
+          </td>
           <td className={clsx(TD_NUM, FROM_WIDE)}>{share(account.cash)}</td>
           <td className={TD} />
         </tr>
+        {Math.abs(other) >= 0.005 ? (
+          <tr className="border-b-hair border-line">
+            {/* runs on over the empty cells beside it, so it never widens the column */}
+            <th scope="row" className={clsx(TD, "max-w-0 text-left font-medium text-ink-muted")}>
+              <span className="inline-flex items-center gap-1.5">
+                Other gains and costs
+                <InfoTip label="About other gains and costs">Past sales, dividends, interest and fees.</InfoTip>
+              </span>
+            </th>
+            <td className={clsx(TD, FROM_XL)} />
+            <td className={clsx(TD, FROM_WIDE)} />
+            <td className={TD} />
+            <td className={clsx(TD, FROM_XL)} />
+            <td className={TD} />
+            <td className={clsx(TD, FROM_WIDE)} />
+            <td className={TD_NUM}>
+              <Change value={other} money className="font-medium" />
+            </td>
+          </tr>
+        ) : null}
         <tr>
           <th scope="row" className={clsx(TD, "text-left font-semibold")}>
             Account total
@@ -131,7 +165,7 @@ export function PositionsTable({
           <td className={clsx(TD_NUM, "font-semibold")}>{centsText(account.nlv)}</td>
           <td className={clsx(TD_NUM, FROM_WIDE)} />
           <td className={TD_NUM}>
-            <Change value={unrealized} money className="font-semibold" />
+            <Change value={account.change} money className="font-semibold" />
           </td>
         </tr>
       </tbody>

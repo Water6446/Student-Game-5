@@ -28,7 +28,7 @@ export interface FrictionKnobs {
   typed_confirmation: boolean;
   /** seconds between orders, enforced by place_order */
   cooldown_seconds: number;
-  /** a risk warning to accept before a short sale or a purchase on margin */
+  /** a risk warning to accept before a short sale (the loan popup is always on) */
   risk_disclosure: boolean;
   /** confetti when your orders fill */
   celebrate_fills: boolean;
@@ -219,7 +219,7 @@ type KnobLine = (k: FrictionKnobs) => string | null;
 const KNOB_LINES: Record<FrictionKnob, KnobLine> = {
   review_step: (k) => (k.review_step ? "A review screen before every order" : "Orders go straight from the ticket"),
   typed_confirmation: (k) => (k.typed_confirmation ? "The amount typed again to confirm each order" : null),
-  risk_disclosure: (k) => (k.risk_disclosure ? "A risk warning before short sales and margin buys" : null),
+  risk_disclosure: (k) => (k.risk_disclosure ? "A risk warning before short sales" : null),
   cooldown_seconds: (k) => (k.cooldown_seconds > 0 ? `A ${k.cooldown_seconds} s wait between orders` : null),
   one_tap_buy: (k) => (k.one_tap_buy ? "One-tap Buy buttons on the market list" : null),
   amount_chips: (k) => (k.amount_chips ? "25% / 50% / Max buttons in the ticket" : "Amounts typed by hand"),
@@ -260,7 +260,7 @@ export function frictionLabel(setup: FrictionSetup): string {
 export const KNOB_TEXT: Record<FrictionKnob, string> = {
   review_step: "Review screen before each order",
   typed_confirmation: "Type the amount again to confirm",
-  risk_disclosure: "Risk warning before shorts and margin buys",
+  risk_disclosure: "Risk warning before short sales",
   cooldown_seconds: "Wait between orders",
   one_tap_buy: "One-tap Buy on the market list",
   amount_chips: "25% / 50% / Max buttons",
