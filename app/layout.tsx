@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo, Hanken_Grotesk, Fraunces, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
+import "./fonts/fonts.css";
 import "./globals.css";
 import "./desk.css";
 import { COLOR } from "@/lib/design/colors";
@@ -10,39 +11,56 @@ import { SkipLink } from "@/components/SkipLink";
 import { SiteHeaderGate } from "@/components/marketing/SiteHeaderGate";
 import { AUTH_HINT_SCRIPT } from "@/lib/auth/auth-hint";
 
+// The font files are stored in app/fonts, so a build never needs Google Fonts.
+// Each call loads a family's Latin letters. Its `fallback` names two families
+// from fonts/fonts.css, which explains them: the other alphabets, then a system
+// font resized to match. Next would put its own resized font before the other
+// alphabets, so adjustFontFallback is off.
+
 // Display: big bold grotesk for headlines, big numbers, button labels and names.
 // "Academy Arcade" — punchy game-show confidence over a finance classroom.
-const display = Archivo({
-  subsets: ["latin"],
-  weight: ["600", "700", "800", "900"],
+const display = localFont({
+  src: "./fonts/archivo-latin.woff2",
+  weight: "600 900",
   variable: "--font-display",
   display: "swap",
+  adjustFontFallback: false,
+  fallback: ["'Archivo Extra'", "'Archivo Fallback'"],
 });
 
 // Friendly geometric sans for UI/body — professional but a little playful.
-const sans = Hanken_Grotesk({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+const sans = localFont({
+  src: "./fonts/hanken-grotesk-latin.woff2",
+  weight: "400 700",
   variable: "--font-sans",
   display: "swap",
+  adjustFontFallback: false,
+  fallback: ["'Hanken Grotesk Extra'", "'Hanken Grotesk Fallback'"],
 });
 
 // "Professor's voice" — Fraunces italic, demoted to editorial accents only
 // (instructional captions, subtitles, helper copy).
-const editorial = Fraunces({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  style: ["italic"],
+const editorial = localFont({
+  src: "./fonts/fraunces-italic-latin.woff2",
+  weight: "400 600",
+  style: "italic",
   variable: "--font-editorial",
   display: "swap",
+  adjustFontFallback: false,
+  fallback: ["'Fraunces Extra'", "'Fraunces Fallback'"],
 });
 
 // Tabular monospace for money, leaderboards and timers (no layout shift).
-const mono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "700", "800"],
+// No 600: semibold figures use 700.
+const mono = localFont({
+  src: [
+    { path: "./fonts/jetbrains-mono-latin.woff2", weight: "400 500" },
+    { path: "./fonts/jetbrains-mono-latin.woff2", weight: "700 800" },
+  ],
   variable: "--font-mono",
   display: "swap",
+  adjustFontFallback: false,
+  fallback: ["'JetBrains Mono Extra'", "'JetBrains Mono Fallback'"],
 });
 
 /** The Supabase API origin, or null when the env var is unset or malformed. */

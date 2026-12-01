@@ -1,11 +1,18 @@
 import type { Viewport } from "next";
-import { Figtree } from "next/font/google";
+import localFont from "next/font/local";
 import { DeskTheme } from "@/components/markets/DeskTheme";
 import { deskThemeScript } from "@/lib/markets/desk-theme";
 
-// The trading desk's one typeface (DESIGN.md §12). Loaded here, so only the
-// trading screens download it.
-const desk = Figtree({ subsets: ["latin"], variable: "--font-desk", display: "swap" });
+// The trading desk's one typeface, Figtree (DESIGN.md §12). Loaded here, so only
+// the trading screens download it. Set up like the site's fonts (app/layout.tsx).
+const desk = localFont({
+  src: "../../fonts/figtree-latin.woff2",
+  weight: "300 900",
+  variable: "--font-desk",
+  display: "swap",
+  adjustFontFallback: false,
+  fallback: ["'Figtree Extra'", "'Figtree Fallback'"],
+});
 
 const CLASSES = `desk ${desk.variable}`;
 

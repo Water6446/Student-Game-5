@@ -1,4 +1,4 @@
-import { Figtree } from "next/font/google";
+import localFont from "next/font/local";
 import { clsx } from "@/components/clsx";
 import { DeskMark } from "@/components/markets/AppBar";
 import { Change, MarketStatus } from "@/components/markets/ui";
@@ -6,7 +6,15 @@ import { MARKETS_PAGE } from "@/lib/marketing/content";
 
 // The replica wears the trading desk's look (DESIGN.md §12) on its own element,
 // so it needs the desk's typeface here too. Not preloaded: it is decoration.
-const desk = Figtree({ subsets: ["latin"], variable: "--font-desk", display: "swap", preload: false });
+const desk = localFont({
+  src: "../../app/fonts/figtree-latin.woff2",
+  weight: "300 900",
+  variable: "--font-desk",
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+  fallback: ["'Figtree Extra'", "'Figtree Fallback'"],
+});
 
 /**
  * A static replica of the student's trading desk, built from its own parts and

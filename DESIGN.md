@@ -120,8 +120,10 @@ gold `#FBEFD2`, blue `#E4ECFF`, green `#E4FBEA`, red `#FFE3DD`.
 
 ## 3. Typography
 
-Four Google fonts via `next/font` (self-hosted, `display: swap`), exposed as CSS
-variables and mapped in Tailwind.
+Four open-source fonts, stored in `app/fonts/` and loaded with
+`next/font/local` (`display: swap`), exposed as CSS variables and mapped in
+Tailwind. **Never use `next/font/google`:** it downloads fonts during the build,
+and a bad reply from Google Fonts failed a production deploy.
 
 | Role | Font | Tailwind | Use |
 |------|------|----------|-----|
@@ -132,11 +134,14 @@ variables and mapped in Tailwind.
 
 ```ts
 // app/layout.tsx
-import { Archivo, Hanken_Grotesk, Fraunces, JetBrains_Mono } from "next/font/google";
-const display = Archivo({ subsets:["latin"], weight:["600","700","800","900"], variable:"--font-display", display:"swap" });
-const sans = Hanken_Grotesk({ subsets:["latin"], weight:["400","500","600","700"], variable:"--font-sans", display:"swap" });
-const editorial = Fraunces({ subsets:["latin"], weight:["400","500","600"], style:["italic"], variable:"--font-editorial", display:"swap" });
-const mono = JetBrains_Mono({ subsets:["latin"], weight:["400","500","700","800"], variable:"--font-mono", display:"swap" });
+import localFont from "next/font/local";
+import "./fonts/fonts.css"; // before globals.css
+const display = localFont({
+  src: "./fonts/archivo-latin.woff2", weight: "600 900", variable: "--font-display", display: "swap",
+  adjustFontFallback: false, fallback: ["'Archivo Extra'", "'Archivo Fallback'"],
+});
+// sans (Hanken Grotesk, 400–700), editorial (Fraunces italic, 400–600) and mono
+// (JetBrains Mono, 400–500 and 700–800, so semibold uses 700) follow the same pattern.
 // <html className={`${display.variable} ${sans.variable} ${editorial.variable} ${mono.variable}`}><body className="min-h-dvh font-sans">
 // viewport.themeColor = "#EBE3D0"
 ```
@@ -151,6 +156,11 @@ fontFamily: {
 }
 ```
 
+- `next/font/local` loads and preloads each family's Latin letters.
+  `app/fonts/fonts.css` adds the other alphabets ("… Extra", downloaded only when
+  a page needs them, usually for a student's name) and a resized system font
+  ("… Fallback"). Keep that order in `fallback`. Keep each font's copyright line
+  in `app/fonts/OFL.txt`.
 - Headings default to `font-display` (Archivo) via a base rule; weight `800–900`
   for big titles, tight tracking (`leading-[.92]` on heroes).
 - Use `font-editorial italic` in `text-ink-muted` for instructional/helper copy.
@@ -520,7 +530,8 @@ route `app/host/[sessionId]/present/page.tsx`): the stage is an ink-bordered
 ```
 app/globals.css          tokens, base type, focus rings, body dot texture, motion reset, slider/confetti CSS, .stagger / .no-spinner / .bg-dots utilities
 tailwind.config.ts       color tokens, font families, hard-offset shadows, keyframes/animations
-app/layout.tsx           next/font wiring (Archivo / Hanken Grotesk / Fraunces italic / JetBrains Mono)
+app/layout.tsx           next/font/local wiring (Archivo / Hanken Grotesk / Fraunces italic / JetBrains Mono)
+app/fonts/               the font files, fonts.css (other alphabets and resized system fonts) and their licence, OFL.txt
 components/ui.tsx         Card, Button (+ buttonClasses, PRESSABLE), SectionTitle, Field, TextInput, NumberField, Select, Segmented, ChipButton, Toggle, Banner, InfoTip, CountUp, Skeleton/SkeletonCards/PageSkeleton
 components/Toast.tsx      useToast() — action confirmations
 components/ConfirmDialog.tsx  useConfirm() — the styled replacement for window.confirm
@@ -559,8 +570,8 @@ components/host/RoundTrack.tsx, present-parts.tsx   the round track and the proj
 components/marketing/MarketsBand.tsx, MarketsPreview.tsx   the homepage's Markets band and the static trading-desk replica it shares with the /markets hub
 ```
 
-**Starting a new game:** copy `globals.css`, `tailwind.config.ts`, the
-`next/font` block in `layout.tsx`, `components/ui.tsx`, `components/use-count-up.ts`,
+**Starting a new game:** copy `globals.css`, `tailwind.config.ts`, `app/fonts/`, the
+`next/font/local` block in `layout.tsx`, `components/ui.tsx`, `components/use-count-up.ts`,
 `components/icons.tsx`, and `components/Confetti.tsx`. Build screens from `ui.tsx` primitives using the
 semantic tokens, follow the patterns in §8–§9, and run the §10 checklist before
 shipping.

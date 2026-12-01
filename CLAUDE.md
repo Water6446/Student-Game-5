@@ -240,6 +240,9 @@ browser to Supabase so GoTrue sees the real client IP.
 
 ## Notable
 
+- Fonts are stored in `app/fonts/` and loaded with `next/font/local`. Never use
+  `next/font/google`: it downloads fonts during the build, and a bad reply from
+  Google Fonts failed a production deploy (DESIGN.md §3).
 - `app/globals.css` body has a tiled-dot background; some headless screenshot
   tools hang on it (renders fine in real browsers).
 - The site header is mounted **once**, in `app/layout.tsx` (`SiteHeaderGate`) —
